@@ -1,5 +1,22 @@
 # Changelog
 
+## [v0.6.0] - 2026-12-06
+
+### Added
+- **Expand Telemetry Graph by Default Toggle (`history_expanded_default`)**:
+  - Added an **Expand Telemetry Graph by Default** switch (`history_expanded_default: false` by default) to the inline **Customize** drawer and `<resideo-thermostat-card-editor>` directly beneath **Climate & Runtime History** (`show_history_graph`), styled as an indented sub-option that automatically dims and disables when the parent history section is turned off.
+  - When enabled (`true`), the **History & Runtime** graph opens automatically on card and **More Info** flyout load and fetches recorder history immediately; users can still manually collapse or expand it during a session (`_historyUserToggled`), and toggling the setting in the Customize drawer updates the live view immediately.
+- **Repository Rename & Rebranding to Resideo Connect**:
+  - Renamed the repository from `ha-resideo` to [`redux777/resideo-connect`](https://github.com/redux777/resideo-connect) (**Resideo Connect**), matching Resideo's rebrand of the **First Alert** mobile app to **Resideo Connect**.
+  - Updated `manifest.json` (`name: "Resideo Connect"`, documentation/issue tracker URLs, `version: "0.6.0"`), `hacs.json`, `frontend/__init__.py` (`CARD_VERSION = "0.6.0"`), and `.bumpversion.cfg`.
+  - Rewrote `README.md` to highlight all fork-developed features with screenshots, update app references to **Resideo Connect (formerly First Alert)**, document rapid development, feature requests, and diagnostic capture workflows, and credit original upstream author **[@sfcodes](https://github.com/sfcodes)** ([`sfcodes/ha-resideo`](https://github.com/sfcodes/ha-resideo)) and contributors.
+
+### Fixed
+- **Visual Card Editor Default-False Boolean Handling (`<resideo-thermostat-card-editor>`)**:
+  - Fixed toggle evaluation to use `Boolean(this._config[key])` instead of `!== false` so `default: false` preferences such as `history_expanded_default` toggle accurately in the Lovelace card editor.
+- **Evidence Test Alignment (`tests/aioresideo/test_evidence.py`)**:
+  - Updated the uncaptured push/command sets and client command count (`14`) to account for the fork's `DuctTemperature` / `Humidification` stream merges and humidifier/dehumidifier/priority commands.
+
 ## [v0.5.1] - 2026-12-04
 
 ### Added

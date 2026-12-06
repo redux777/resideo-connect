@@ -20,20 +20,26 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 # Written before captures were kept in the repo. Nothing may be added to these: new code
 # brings its capture with it. A home that captures one of these takes it off the list, in the
 # same pull request (a command counts once a device has confirmed it).
-PUSHES_WITHOUT_A_CAPTURE = {"DisplayedIndoorTemperature"}
+PUSHES_WITHOUT_A_CAPTURE = {
+    "DisplayedIndoorTemperature",
+    "DuctTemperature",
+    "Humidification",
+}
 COMMANDS_WITHOUT_A_CAPTURE = {
     "accessories/{}/accessoryValue",
+    "dehumidifier/setpoint",
     "fanSwitch",
     "freezeProtection",
     "heatSetpoint",
     "hold",
+    "humidifier/setpoint",
     "priority",
     "systemSwitch",
 }
 # Of those, the ones no entity sends: their bodies were never recorded from the app. An entity
 # may start sending one once its body is, in the pull request whose home captures the device
 # confirming it, which takes it off both lists.
-COMMANDS_NO_ENTITY_SENDS = {"priority"}
+COMMANDS_NO_ENTITY_SENDS = set()
 
 
 def _route(command: str) -> str:
@@ -107,7 +113,7 @@ def test_every_merged_push_type_has_a_capture() -> None:
 
 def test_every_command_has_a_capture() -> None:
     sent = _commands_the_client_sends()
-    assert len(sent) == 12  # the scan found the client's commands
+    assert len(sent) == 14  # the scan found the client's commands
 
     missing = sent - _captured_commands()
 

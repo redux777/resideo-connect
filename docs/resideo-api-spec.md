@@ -181,9 +181,9 @@ Returns the authenticated user's account graph, regional metadata, locations, an
                   "name": "Kitchen",
                   "consumerDeviceLocationId": "Q29uc3VtZXJEZXZpY2VMb2NhdGlvbjow...",
                   "device": {
-                    "deviceId": "5CFCE1F1B44F",
+                    "deviceId": "AABBCCDDEEFF",
                     "globalDeviceType": "Denali_S1200",
-                    "id": "THlyaWNUaGVybW9zdGF0RGV2aWNlOjVDRkNFMUYxQjQ0Rg=="
+                    "id": "THlyaWNUaGVybW9zdGF0RGV2aWNlOkFBQkJDQ0RERUVGRg=="
                   }
                 }
               ]
@@ -198,7 +198,7 @@ Returns the authenticated user's account graph, regional metadata, locations, an
 
 - **Location `id`**: Base64-encoded GraphQL node ID (`ConsumerDeviceLocation:<uuid>`). Passed directly to `SubscribeSignalRV2` on the SignalR hub.
 - **Device `deviceId`**: Raw 12-hex-character MAC address (`{mac}`) used in all thermostat endpoints.
-- **Device `id` (`globalId`)**: Base64-encoded `<Type>:<deviceId>`, e.g. `base64("LyricThermostatDevice:5CFCE1F1B44F")`. Decoding `<Type>` is the authoritative way to distinguish thermostats (`LyricThermostatDevice`) from other products (`SmokeDetectorDevice`), because `globalDeviceType` contains model codenames like `Denali_S1200` that omit the word `"Thermostat"`.
+- **Device `id` (`globalId`)**: Base64-encoded `<Type>:<deviceId>`, e.g. `base64("LyricThermostatDevice:AABBCCDDEEFF")`. Decoding `<Type>` is the authoritative way to distinguish thermostats (`LyricThermostatDevice`) from other products (`SmokeDetectorDevice`), because `globalDeviceType` contains model codenames like `Denali_S1200` that omit the word `"Thermostat"`.
 
 ### 3.2 `GET /ris-public-api/api/v2/devices/thermostats/{mac}`
 
@@ -214,7 +214,7 @@ Returns the active room priority mode and selected rooms, **and acts as the serv
 
 ```json
 {
-  "DeviceId": "5CFCE1F1B44F",
+  "DeviceId": "AABBCCDDEEFF",
   "PriorityStatus": "PermanentHold",
   "Priority": {
     "PriorityType": "PickARoom",
@@ -470,7 +470,7 @@ Inbound SignalR invocations (`"type": 1, "target": "events"`) carry a JSON-encod
 Carries **no values**; confirms whether a `202` REST command succeeded or failed. Settings that do not emit a `LiveFeedEvent` (such as `FeelsLike`, `AdaptiveIntelligentRecovery`, `ScheduleEnabled`, `SetPointCapabilities`) rely on a debounced REST resync (`~3s`) after `ChangeRequestSuccess`.
 ```json
 {
-  "DeviceId": "5CFCE1F1B44F",
+  "DeviceId": "AABBCCDDEEFF",
   "NotificationType": "ChangeRequestSuccess",
   "Body": {
     "TransactionId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",

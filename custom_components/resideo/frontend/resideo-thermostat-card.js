@@ -53,6 +53,12 @@
       label: "Climate & Runtime History",
       desc: "Collapsible temp, humidity, HVAC stage runtime & IAQ timeline",
     },
+    {
+      key: "history_expanded_default",
+      parentKey: "show_history_graph",
+      label: "Expand Telemetry Graph by Default",
+      desc: "Start with History & Runtime expanded instead of collapsed",
+    },
   ];
 
   const DEFAULT_SECTIONS = {
@@ -65,6 +71,7 @@
     show_duct_temps: true,
     show_air_quality: true,
     show_history_graph: true,
+    history_expanded_default: false,
   };
 
   // Standard MDI cog SVG path (mirrors native .more-info ha-icon-button pattern)
@@ -863,6 +870,14 @@
     .drawer-row:first-of-type {
       border-top: none;
     }
+    .drawer-row-sub {
+      margin-left: 8px;
+      padding-left: 10px;
+      border-left: 2px solid color-mix(in srgb, var(--primary-color, #03a9f4) 30%, transparent);
+    }
+    .drawer-row.disabled {
+      opacity: 0.45;
+    }
     .drawer-row-text {
       display: flex;
       flex-direction: column;
@@ -893,6 +908,9 @@
       margin: -4px 0;
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
+    }
+    .r-switch:disabled {
+      cursor: not-allowed;
     }
     .r-switch-track {
       position: relative;
@@ -1912,6 +1930,7 @@
       this._customizeOpen = false;
       this._roomsExpanded = false;
       this._historyExpanded = false;
+      this._historyUserToggled = false;
       this._historyRange = "24h";
       this._historyLoading = false;
       this._historyError = null;
@@ -1927,6 +1946,7 @@
 
       this._onPrefChanged = (e) => {
         if (e.detail?.entityId === this._entityId) {
+          this._syncDefaultHistoryExpanded(true);
           this._render(true);
         }
       };
@@ -1946,6 +1966,7 @@
 
     connectedCallback() {
       window.addEventListener(PREF_EVENT, this._onPrefChanged);
+      this._syncDefaultHistoryExpanded(false);
       this._render(true);
     }
 
@@ -1960,8 +1981,26 @@
         this._scrubIdleTimer = null;
       }
       if (this.getAttribute("surface") === "more-info") {
-        this._historyExpanded = false;
+        this._historyUserToggled = false;
+        this._syncDefaultHistoryExpanded(true);
         this._scrubX = null;
+      }
+    }
+
+    _syncDefaultHistoryExpanded(forceReset = false) {
+      if (!this._entityId) return;
+      if (forceReset) {
+        this._historyUserToggled = false;
+      }
+      if (!this._historyUserToggled) {
+        const prefs = getEffectivePrefs(this._entityId, this._config);
+        const nextExpanded = Boolean(prefs.history_expanded_default);
+        if (this._historyExpanded !== nextExpanded) {
+          this._historyExpanded = nextExpanded;
+          if (!nextExpanded) {
+            this._scrubX = null;
+          }
+        }
       }
     }
 
@@ -1977,7 +2016,8 @@
     set entityId(val) {
       if (this._entityId !== val) {
         this._entityId = val;
-        this._historyExpanded = false;
+        this._historyUserToggled = false;
+        this._syncDefaultHistoryExpanded(true);
         this._historyData = null;
         this._historyError = null;
         this._scrubX = null;
@@ -1991,6 +2031,7 @@
 
     set config(val) {
       this._config = val;
+      this._syncDefaultHistoryExpanded(false);
       this._render(true);
     }
 
@@ -2143,6 +2184,7 @@
         });
       } else if (action === "toggle-history") {
         e.stopPropagation();
+        this._historyUserToggled = true;
         this._historyExpanded = !this._historyExpanded;
         if (!this._historyExpanded) {
           this._scrubX = null;
@@ -2877,6 +2919,8 @@
         const cached = this._historyCache[cacheKey];
         if (!cached || Date.now() - cached.fetchedAt > 120000) {
           this._ensureHistoryData(model);
+        } else if (this._historyData !== cached.data) {
+          this._historyData = cached.data;
         }
       }
 
@@ -2966,9 +3010,17 @@
     }
 
     _renderDrawer(prefs) {
-      const rows = SECTION_META.map(
-        ({ key, label, desc }) => `
-          <div class="drawer-row">
+      const rows = SECTION_META.map(({ key, parentKey, label, desc }) => {
+        const parentOff = Boolean(parentKey && !prefs[parentKey]);
+        const rowCls = [
+          "drawer-row",
+          parentKey ? "drawer-row-sub" : "",
+          parentOff ? "disabled" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return `
+          <div class="${rowCls}">
             <div class="drawer-row-text">
               <span class="drawer-row-label">${escapeHtml(label)}</span>
               <span class="drawer-row-desc">${escapeHtml(desc)}</span>
@@ -2981,12 +3033,13 @@
               class="r-switch"
               data-action="toggle-pref"
               data-key="${key}"
+              ${parentOff ? 'disabled aria-disabled="true"' : ""}
             >
               <span class="r-switch-track"><span class="r-switch-thumb"></span></span>
             </button>
           </div>
-        `
-      ).join("");
+        `;
+      }).join("");
 
       return `
         <div class="drawer">
@@ -4390,9 +4443,9 @@
 
     _handleClick(e) {
       const btn = e.target.closest("[data-editor-toggle]");
-      if (!btn || !this._config) return;
+      if (!btn || btn.disabled || !this._config) return;
       const key = btn.dataset.editorToggle;
-      const nextVal = !(this._config[key] !== false);
+      const nextVal = !Boolean(this._config[key]);
       const next = { ...this._config, [key]: nextVal };
       if (this._config.entity) {
         const local = readLocalPrefs(this._config.entity);
@@ -4423,9 +4476,17 @@
         })
         .join("");
 
-      const toggleRows = SECTION_META.map(
-        ({ key, label, desc }) => `
-          <div class="row">
+      const toggleRows = SECTION_META.map(({ key, parentKey, label, desc }) => {
+        const parentOff = Boolean(parentKey && !this._config[parentKey]);
+        const rowCls = [
+          "row",
+          parentKey ? "row-sub" : "",
+          parentOff ? "disabled" : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        return `
+          <div class="${rowCls}">
             <div>
               <div class="lbl">${escapeHtml(label)}</div>
               <div class="desc">${escapeHtml(desc)}</div>
@@ -4433,15 +4494,17 @@
             <button
               type="button"
               role="switch"
-              aria-checked="${this._config[key] !== false ? "true" : "false"}"
+              aria-checked="${Boolean(this._config[key]) ? "true" : "false"}"
+              aria-label="${escapeHtml(label)}"
               class="r-switch"
               data-editor-toggle="${key}"
+              ${parentOff ? 'disabled aria-disabled="true"' : ""}
             >
               <span class="r-switch-track"><span class="r-switch-thumb"></span></span>
             </button>
           </div>
-        `
-      ).join("");
+        `;
+      }).join("");
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -4475,6 +4538,14 @@
             padding: 8px 0;
             border-bottom: 1px solid color-mix(in srgb, var(--divider-color, #888) 25%, transparent);
           }
+          .row-sub {
+            margin-left: 8px;
+            padding-left: 10px;
+            border-left: 2px solid color-mix(in srgb, var(--primary-color, #03a9f4) 30%, transparent);
+          }
+          .row.disabled {
+            opacity: 0.45;
+          }
           .lbl { font-size: 14px; font-weight: 500; color: var(--primary-text-color); }
           .desc { font-size: 12px; color: var(--secondary-text-color); }
           .r-switch {
@@ -4488,6 +4559,9 @@
             border: none;
             padding: 0;
             cursor: pointer;
+          }
+          .r-switch:disabled {
+            cursor: not-allowed;
           }
           .r-switch-track {
             position: relative;

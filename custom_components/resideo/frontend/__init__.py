@@ -17,7 +17,7 @@ _LOGGER = logging.getLogger(__name__)
 
 URL_BASE = "/resideo"
 CARD_FILENAME = "resideo-thermostat-card.js"
-CARD_VERSION = "0.5.1"
+CARD_VERSION = "0.6.0"
 CARD_PATH = f"{URL_BASE}/{CARD_FILENAME}"
 CARD_URL = f"{CARD_PATH}?v={CARD_VERSION}"
 
