@@ -1,6 +1,7 @@
 {
   "domain": "resideo",
   "name": "Resideo Connect",
+  "after_dependencies": ["http"],
   "categories": ["climate.thermostats_heating"],
   "codeowners": ["@sfcodes", "@redux777"],
   "config_flow": true,
