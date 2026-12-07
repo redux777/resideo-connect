@@ -5,8 +5,13 @@ from __future__ import annotations
 import json
 import time
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
+import aiohttp
 import pytest
+import yarl
+from multidict import CIMultiDict, CIMultiDictProxy
 
 from custom_components.resideo.aioresideo import (
     ResideoChangeConfirm,
@@ -16,6 +21,7 @@ from custom_components.resideo.aioresideo import (
 )
 from custom_components.resideo.aioresideo.client import ResideoClient
 from custom_components.resideo.aioresideo.const import SIGNALR_FEED_RECONNECT_MARGIN
+from custom_components.resideo.aioresideo.exceptions import ResideoConnectionError
 
 
 def test_parse_live_feed_setpoint(fixture_loader) -> None:
@@ -88,3 +94,41 @@ def test_feed_expiry_ignores_a_stale_stamp() -> None:
         assert stream._feed_expiry == pytest.approx(time.time() + 600, abs=5)  # unchanged
     stream._note_expiry("not-a-timestamp")
     assert stream._feed_expiry == pytest.approx(time.time() + 600, abs=5)
+
+
+async def test_ws_connect_handshake_error_strips_query_string_and_access_token() -> None:
+    """SignalR WSS handshake errors must never leak query params or access_token JWTs."""
+    wss_url = (
+        "wss://resideo-prod.service.signalr.net/client/"
+        "?hub=notificaciones&id=conn-token-123&access_token=eyJhbGciOiJSUzI1NiIs.secret.jwt"
+    )
+    req_info = aiohttp.RequestInfo(
+        yarl.URL(wss_url),
+        "GET",
+        CIMultiDictProxy(CIMultiDict()),
+    )
+    handshake_err = aiohttp.WSServerHandshakeError(
+        request_info=req_info,
+        history=(),
+        status=401,
+        message="Invalid response status",
+        headers=CIMultiDictProxy(CIMultiDict()),
+    )
+    fake_client = SimpleNamespace(
+        async_signalr_negotiate=AsyncMock(
+            return_value={"wss_url": wss_url, "access_token": "eyJhbGciOiJSUzI1NiIs.secret.jwt"}
+        ),
+        session=SimpleNamespace(ws_connect=AsyncMock(side_effect=handshake_err)),
+    )
+    stream = ResideoStream(fake_client, "node", ["AABBCCDDEEFF"], lambda _ev: None)
+
+    with pytest.raises(ResideoConnectionError) as excinfo:
+        await stream.async_connect_once_or_raise()
+
+    msg = str(excinfo.value)
+    assert "wss://resideo-prod.service.signalr.net/client/" in msg
+    assert "access_token" not in msg
+    assert "eyJhbGci" not in msg
+    assert "conn-token-123" not in msg
+    assert "?" not in msg
+    assert excinfo.value.__cause__ is None

@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.6.1] - 2026-12-07
+
+### Security
+- **Sanitize SignalR WSS & Negotiate URLs in Errors (`aioresideo/exceptions.py`, `aioresideo/stream.py`, `aioresideo/client.py`)**:
+  - Strip URL query parameters (such as `?hub=...&id=...&access_token=<jwt>`) before `aiohttp.ClientError` / `WSServerHandshakeError` messages are logged or wrapped in `ResideoConnectionError`, and drop the raw unredacted exception cause (`from None`) so short-lived Azure SignalR JWTs cannot appear in debug logs or Home Assistant config-entry errors.
+
+### Changed
+- **HACS Catalog & Home Assistant Marketplace Readiness (`hacs.json`, `manifest.json`, `README.md`)**:
+  - Raised the minimum Home Assistant version in `hacs.json` from `2025.3.0` to `2026.3.0`, matching Home Assistant's support for integration-bundled `custom_components/resideo/brand/` assets.
+  - Added Marketplace `categories` (`["climate.thermostats_heating"]`) and `connectivity` (`["cloud"]`) metadata to `custom_components/resideo/manifest.json`.
+  - Added the Home Assistant Marketplace (`marketplace_repository`) My badge alongside the HACS badge in `README.md` and wrapped the `## Installation` section with `ha-marketplace:exclude` markers.
+
 ## [v0.6.0] - 2026-12-06
 
 ### Added

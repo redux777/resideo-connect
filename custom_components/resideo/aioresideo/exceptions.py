@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 
@@ -85,3 +86,15 @@ def edge_message(body: Any) -> str | None:
         return None
     message = body.get("message")
     return message if isinstance(message, str) and message else None
+
+
+_URL_QUERY_RE = re.compile(r"((?:wss?|https?)://[^\s?'\"()]+)\?[^\s'\"()]+", re.IGNORECASE)
+_QUERY_PARAM_SECRET_RE = re.compile(
+    r"([?&](?:access_token|id|code)=)[^&\s,'\"()]+", re.IGNORECASE
+)
+
+
+def sanitize_url_query(err: object) -> str:
+    """Strip URL query strings (e.g. SignalR ``?hub=...&id=...&access_token=<jwt>``) from error text."""
+    text = _URL_QUERY_RE.sub(r"\1", str(err))
+    return _QUERY_PARAM_SECRET_RE.sub(r"\1[REDACTED]", text)

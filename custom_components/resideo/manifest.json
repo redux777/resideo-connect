@@ -1,8 +1,10 @@
 {
   "domain": "resideo",
   "name": "Resideo Connect",
+  "categories": ["climate.thermostats_heating"],
   "codeowners": ["@sfcodes", "@redux777"],
   "config_flow": true,
+  "connectivity": ["cloud"],
   "dependencies": [],
   "documentation": "https://github.com/redux777/resideo-connect",
   "integration_type": "hub",
@@ -10,5 +12,5 @@
   "issue_tracker": "https://github.com/redux777/resideo-connect/issues",
   "loggers": ["custom_components.resideo"],
   "requirements": [],
-  "version": "0.6.0"
+  "version": "0.6.1"
 }

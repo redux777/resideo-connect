@@ -32,7 +32,12 @@ from .const import (
     SIGNALR_RECORD_SEPARATOR,
     SIGNALR_STALL_TIMEOUT,
 )
-from .exceptions import ResideoAuthError, ResideoConnectionError, ResideoError
+from .exceptions import (
+    ResideoAuthError,
+    ResideoConnectionError,
+    ResideoError,
+    sanitize_url_query,
+)
 from .objects.events import ResideoEvent, parse_event
 
 _LOGGER = logging.getLogger(__name__)
@@ -104,7 +109,11 @@ class ResideoStream:
                     self._on_error(err)  # coordinator surfaces this as reauth
                 self._closing = True  # stop the supervisor; reauth/reload owns recovery
             except (TimeoutError, ResideoError, aiohttp.ClientError, OSError) as err:
-                _LOGGER.warning("SignalR error: %s (reconnect in %.0fs)", err, backoff)
+                _LOGGER.warning(
+                    "SignalR error: %s (reconnect in %.0fs)",
+                    sanitize_url_query(err),
+                    backoff,
+                )
                 if self._on_error is not None:
                     self._on_error(err)
             finally:
@@ -129,7 +138,9 @@ class ResideoStream:
         try:
             self._ws = await self._client.session.ws_connect(neg["wss_url"], heartbeat=None)
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise ResideoConnectionError(f"SignalR WSS connect failed: {err}") from err
+            raise ResideoConnectionError(
+                f"SignalR WSS connect failed: {sanitize_url_query(err)}"
+            ) from None
         await self._ws.send_str(_HANDSHAKE_FRAME)
         await self._read_handshake_ack()
         self._fatal = None

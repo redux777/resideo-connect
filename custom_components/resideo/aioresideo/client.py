@@ -45,6 +45,7 @@ from .exceptions import (
     ResideoError,
     ResideoUnavailableError,
     edge_message,
+    sanitize_url_query,
 )
 from .objects.account import ResideoLocation
 
@@ -287,7 +288,9 @@ class ResideoClient:
                 timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
             )
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise ResideoConnectionError(f"Azure SignalR negotiate failed: {err}") from err
+            raise ResideoConnectionError(
+                f"Azure SignalR negotiate failed: {sanitize_url_query(err)}"
+            ) from None
         try:
             if not 200 <= resp.status < 300:
                 body = await self._safe_body(resp)

@@ -135,10 +135,12 @@ away active, and Commercial mode binary sensors.
 
 ---
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 The one-click way:
 
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=redux777&repository=resideo-connect&category=integration)
 [![Open your Home Assistant instance and open this repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=redux777&repository=resideo-connect&category=integration)
 
 The clicking-around way:
@@ -156,6 +158,7 @@ the async API client (`aioresideo`) is vendored inside it, and the only runtime 
 `aiohttp`, which Home Assistant already provides.
 
 </details>
+<!-- ha-marketplace:exclude-end -->
 
 ---
 
