@@ -62,7 +62,7 @@ DEVICE_NUMBERS: tuple[ResideoNumberEntityDescription, ...] = (
         value_fn=lambda d: d.thermostat.humidifier_setpoint,
         set_fn=lambda api, mac, v: api.async_set_humidifier_setpoint(mac, v),
         exists_fn=lambda d: (
-            d.configuration.humidifier_enabled
+            d.configuration.humidifier_configured
             or d.thermostat.humidifier_setpoint is not None
         ),
         min_value_fn=lambda d: (
@@ -84,7 +84,7 @@ DEVICE_NUMBERS: tuple[ResideoNumberEntityDescription, ...] = (
         value_fn=lambda d: d.thermostat.dehumidifier_setpoint,
         set_fn=lambda api, mac, v: api.async_set_dehumidifier_setpoint(mac, v),
         exists_fn=lambda d: (
-            d.configuration.dehumidifier_enabled
+            d.configuration.dehumidifier_configured
             or d.thermostat.dehumidifier_setpoint is not None
         ),
         min_value_fn=lambda d: d.configuration.min_dehumidifier_setpoint,

@@ -227,6 +227,8 @@
       "adaptive_recovery": { "name": "Adaptive recovery" },
       "schedule": { "name": "Schedule" },
       "emergency_heat": { "name": "Emergency heat" },
+      "humidifier_enabled": { "name": "Humidification" },
+      "dehumidifier_enabled": { "name": "Dehumidification" },
       "exclude_motion": { "name": "Exclude motion" },
       "exclude_temperature": { "name": "Exclude temperature" },
       "room_priority": { "name": "Room priority" },

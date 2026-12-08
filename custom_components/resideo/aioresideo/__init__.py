@@ -178,6 +178,16 @@ class Resideo:
     ) -> dict[str, Any]:
         return await self.client.set_dehumidifier_setpoint(mac, value)
 
+    async def async_set_humidifier_enabled(
+        self, mac: str, enabled: bool
+    ) -> dict[str, Any]:
+        return await self.client.set_humidifier_enabled(mac, enabled)
+
+    async def async_set_dehumidifier_enabled(
+        self, mac: str, enabled: bool
+    ) -> dict[str, Any]:
+        return await self.client.set_dehumidifier_enabled(mac, enabled)
+
     async def async_set_setpoint_capabilities(
         self,
         mac: str,

@@ -139,6 +139,26 @@ class ResideoConfiguration(ResideoBaseObject):
 
     # -- humidifier / dehumidifier / filter / fault threshold config ----------
     @property
+    def humidifier_configured(self) -> bool:
+        """Whether a humidifier is configured/supported on this thermostat."""
+        iaq_stages = self.reported.get("StageConfigurationIndoorAirQuality") or {}
+        if iaq_stages.get("Humidifier"):
+            return True
+        if "Humidification" in self.supported_capabilities:
+            return True
+        return "HumidifierEnabled" in self.reported
+
+    @property
+    def dehumidifier_configured(self) -> bool:
+        """Whether a dehumidifier is configured/supported on this thermostat."""
+        iaq_stages = self.reported.get("StageConfigurationIndoorAirQuality") or {}
+        if iaq_stages.get("Dehumidifier"):
+            return True
+        if "Dehumidification" in self.supported_capabilities:
+            return True
+        return "DehumidifierEnabled" in self.reported
+
+    @property
     def humidifier_enabled(self) -> bool:
         return bool(self.reported.get("HumidifierEnabled", False))
 

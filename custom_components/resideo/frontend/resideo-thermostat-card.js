@@ -35,8 +35,8 @@
     },
     {
       key: "show_humidity_controls",
-      label: "Humidify & Dehumidify Setpoints",
-      desc: "Target humidity steppers & live indoor RH badge",
+      label: "Humidify & Dehumidify Controls",
+      desc: "On/off toggles, target humidity steppers & live indoor RH badge",
     },
     {
       key: "show_duct_temps",
@@ -1165,18 +1165,80 @@
     .hum-tile {
       padding: 8px 10px 11px 10px;
     }
+    .hum-tile.is-off {
+      background: color-mix(in srgb, var(--primary-text-color) 2%, transparent);
+    }
+    .hum-tile.is-off .hum-label {
+      opacity: 0.65;
+    }
+    .hum-tile.is-off .step-btn:disabled {
+      opacity: 0.22;
+    }
+    .hum-tile.is-running.humidify {
+      border-color: color-mix(in srgb, var(--info-color, #039be5) 40%, transparent);
+    }
+    .hum-tile.is-running.humidify .hum-label ha-icon,
+    .hum-tile.is-running.humidify .hum-running {
+      color: var(--info-color, #039be5);
+    }
+    .hum-tile.is-running.dehumidify {
+      border-color: color-mix(in srgb, var(--amber-color, #ffb300) 40%, transparent);
+    }
+    .hum-tile.is-running.dehumidify .hum-label ha-icon,
+    .hum-tile.is-running.dehumidify .hum-running {
+      color: var(--amber-color, #ffb300);
+    }
+    .hum-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 24px;
+      margin-bottom: 6px;
+    }
     .hum-label {
       display: flex;
       align-items: center;
       gap: 5px;
+      min-width: 0;
+      flex: 1;
       font-size: 11px;
       font-weight: 600;
       color: var(--secondary-text-color);
-      margin-bottom: 4px;
+    }
+    .hum-label span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .hum-label ha-icon {
       --mdc-icon-size: 14px;
       display: flex;
+      flex: none;
+    }
+    .r-switch.sm {
+      width: 38px;
+      height: 32px;
+      margin: -6px -4px -6px 0;
+      touch-action: manipulation;
+    }
+    .r-switch.sm .r-switch-track {
+      width: 32px;
+      height: 18px;
+      border-radius: 9px;
+    }
+    .r-switch.sm .r-switch-thumb {
+      width: 12px;
+      height: 12px;
+    }
+    .r-switch.sm[aria-checked="true"] .r-switch-thumb {
+      transform: translateX(14px);
+    }
+    .r-switch.humidify[aria-checked="true"] .r-switch-track {
+      background: var(--info-color, #039be5);
+    }
+    .r-switch.dehumidify[aria-checked="true"] .r-switch-track {
+      background: var(--amber-color, #ffb300);
     }
     .hum-controls {
       display: flex;
@@ -1211,12 +1273,37 @@
       opacity: 0.3;
       cursor: default;
     }
+    .hum-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-width: 44px;
+      min-height: 44px;
+      line-height: 1.1;
+      gap: 2px;
+    }
     .hum-val {
       font-size: 17px;
       font-weight: 700;
       color: var(--primary-text-color);
       text-align: center;
-      min-width: 44px;
+    }
+    .hum-val.is-off {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--secondary-text-color);
+    }
+    .hum-sub {
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--secondary-text-color);
+      opacity: 0.75;
+    }
+    .hum-running {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
     }
     .hum-bar-track {
       position: absolute;
@@ -2726,6 +2813,23 @@
         ? this._readState(related.dehumidifier_running) === "on"
         : Boolean(attrs.dehumidifier_running);
 
+      const humSwitchId = related.humidifier_enabled || null;
+      const humEnabled = humSwitchId
+        ? humSwitchId in this._pending
+          ? Boolean(this._pending[humSwitchId])
+          : this._hass.states?.[humSwitchId]?.state === "on"
+        : attrs.humidifier_enabled !== undefined && attrs.humidifier_enabled !== null
+          ? Boolean(attrs.humidifier_enabled)
+          : true;
+      const dehumSwitchId = related.dehumidifier_enabled || null;
+      const dehumEnabled = dehumSwitchId
+        ? dehumSwitchId in this._pending
+          ? Boolean(this._pending[dehumSwitchId])
+          : this._hass.states?.[dehumSwitchId]?.state === "on"
+        : attrs.dehumidifier_enabled !== undefined && attrs.dehumidifier_enabled !== null
+          ? Boolean(attrs.dehumidifier_enabled)
+          : true;
+
       const humId = related.humidifier_setpoint || null;
       const dehumId = related.dehumidifier_setpoint || null;
       const humStateObj = humId ? this._hass.states?.[humId] : null;
@@ -2830,6 +2934,10 @@
         faultCount,
         humidRunning,
         dehumRunning,
+        humSwitchId,
+        humEnabled,
+        dehumSwitchId,
+        dehumEnabled,
         humId,
         humTarget,
         humMin,
@@ -2889,6 +2997,8 @@
         faultC: model.faultCount,
         hr: model.humidRunning,
         dr: model.dehumRunning,
+        he: model.humEnabled,
+        de: model.dehumEnabled,
         rh: model.currentHumidity,
         hq: model.humQuality,
         ht: model.humTarget,
@@ -2977,7 +3087,10 @@
       }
       if (
         model.prefs.show_humidity_controls &&
-        (model.humTarget !== null || model.dehumTarget !== null)
+        (model.humTarget !== null ||
+          model.dehumTarget !== null ||
+          model.humSwitchId ||
+          model.dehumSwitchId)
       ) {
         parts.push(this._renderHumidity(model));
       }
@@ -3398,13 +3511,39 @@
 
     _renderHumidityTile(cfg) {
       const val = cfg.value;
-      const pct = Math.max(0, Math.min(100, val));
-      const canControl = Boolean(cfg.entityId);
+      const enabled = cfg.switchId ? Boolean(cfg.enabled) : true;
+      const pct = val !== null ? Math.max(0, Math.min(100, val)) : 0;
+      const canControl = Boolean(cfg.entityId) && val !== null;
+      const tileCls = [
+        "tile",
+        "hum-tile",
+        cfg.barCls,
+        !enabled ? "is-off" : cfg.running ? "is-running" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
       return `
-        <div class="tile hum-tile">
-          <div class="hum-label">
-            <ha-icon icon="${cfg.icon}"></ha-icon>
-            <span>${cfg.label}</span>
+        <div class="${tileCls}">
+          <div class="hum-hdr">
+            <div class="hum-label">
+              <ha-icon icon="${cfg.icon}"></ha-icon>
+              <span>${cfg.label}</span>
+            </div>
+            ${
+              cfg.switchId
+                ? `<button
+                    type="button"
+                    role="switch"
+                    aria-checked="${enabled ? "true" : "false"}"
+                    aria-label="Enable ${cfg.label}"
+                    class="r-switch sm ${cfg.barCls}"
+                    data-action="toggle-switch"
+                    data-entity="${escapeHtml(cfg.switchId)}"
+                  >
+                    <span class="r-switch-track"><span class="r-switch-thumb"></span></span>
+                  </button>`
+                : ""
+            }
           </div>
           <div class="hum-controls">
             <button
@@ -3414,9 +3553,19 @@
               data-action="step-number"
               data-entity="${escapeHtml(cfg.entityId || "")}"
               data-delta="-${cfg.step}"
-              ${!canControl || val <= cfg.min ? "disabled" : ""}
+              ${!canControl || !enabled || val <= cfg.min ? "disabled" : ""}
             >−</button>
-            <span class="hum-val tnums">${val}%</span>
+            <div class="hum-center">
+              ${
+                enabled
+                  ? `<span class="hum-val tnums">${val !== null ? `${val}%` : "On"}</span>${
+                      cfg.running ? `<span class="hum-running">Active</span>` : ""
+                    }`
+                  : `<span class="hum-val is-off">Off</span>${
+                      val !== null ? `<span class="hum-sub tnums">${val}%</span>` : ""
+                    }`
+              }
+            </div>
             <button
               type="button"
               class="step-btn"
@@ -3424,11 +3573,11 @@
               data-action="step-number"
               data-entity="${escapeHtml(cfg.entityId || "")}"
               data-delta="${cfg.step}"
-              ${!canControl || val >= cfg.max ? "disabled" : ""}
+              ${!canControl || !enabled || val >= cfg.max ? "disabled" : ""}
             >+</button>
           </div>
           <div class="hum-bar-track">
-            <div class="hum-bar-fill ${cfg.barCls}" style="width: ${pct}%"></div>
+            <div class="hum-bar-fill ${cfg.barCls}" style="width: ${enabled ? pct : 0}%"></div>
           </div>
         </div>
       `;
@@ -3436,12 +3585,15 @@
 
     _renderHumidity(model) {
       const tiles = [];
-      if (model.humTarget !== null) {
+      if (model.humTarget !== null || model.humSwitchId) {
         tiles.push(
           this._renderHumidityTile({
             label: "Humidify",
             icon: "mdi:water-percent",
             entityId: model.humId,
+            switchId: model.humSwitchId,
+            enabled: model.humEnabled,
+            running: model.humidRunning,
             value: model.humTarget,
             min: model.humMin,
             max: model.humMax,
@@ -3450,12 +3602,15 @@
           })
         );
       }
-      if (model.dehumTarget !== null) {
+      if (model.dehumTarget !== null || model.dehumSwitchId) {
         tiles.push(
           this._renderHumidityTile({
             label: "Dehumidify",
             icon: "mdi:water-off-outline",
             entityId: model.dehumId,
+            switchId: model.dehumSwitchId,
+            enabled: model.dehumEnabled,
+            running: model.dehumRunning,
             value: model.dehumTarget,
             min: model.dehumMin,
             max: model.dehumMax,
@@ -3478,7 +3633,7 @@
       return `
         <div>
           <div class="section-hdr">
-            <span class="section-title">Humidity Setpoints</span>
+            <span class="section-title">Humidity Controls</span>
             <div class="meta-badges">${rhBadges.join("")}</div>
           </div>
           <div class="${tiles.length > 1 ? "grid-2" : "grid-1"}">

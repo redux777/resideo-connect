@@ -224,8 +224,10 @@ async def test_emergency_heat_reads_as_heat(
 
 
 async def test_extra_state_attributes_and_related_entities(
-    hass: HomeAssistant, mock_config_entry, mock_api, device_shadow
+    hass: HomeAssistant, mock_config_entry, mock_api, device_shadow, configuration_data
 ) -> None:
+    configuration_data["Reported"]["HumidifierEnabled"] = True
+    configuration_data["Reported"]["DehumidifierEnabled"] = False
     device_shadow["Reported"]["HumidifierSetpoint"] = 40
     device_shadow["Reported"]["DehumidifierSetpoint"] = 60
     device_shadow["Reported"]["DuctTemperature"] = {
@@ -246,6 +248,8 @@ async def test_extra_state_attributes_and_related_entities(
     assert attrs["backup_heat_active"] is False
     assert attrs["emergency_heat_active"] is False
     assert attrs["emergency_heat_supported"] is True
+    assert attrs["humidifier_enabled"] is True
+    assert attrs["dehumidifier_enabled"] is False
     assert attrs["humidifier_setpoint"] == 40
     assert attrs["dehumidifier_setpoint"] == 60
     assert attrs["discharge_temperature"] == 72.9
@@ -298,6 +302,8 @@ async def test_extra_state_attributes_and_related_entities(
     assert related["stage_1_active"] == eid(hass, "binary_sensor", f"{MAC}_stage_1_active")
     assert related["stage_2_active"] == eid(hass, "binary_sensor", f"{MAC}_stage_2_active")
     assert related["emergency_heat"] == eid(hass, "switch", f"{MAC}_emergency_heat")
+    assert related["humidifier_enabled"] == eid(hass, "switch", f"{MAC}_humidifier_enabled")
+    assert related["dehumidifier_enabled"] == eid(hass, "switch", f"{MAC}_dehumidifier_enabled")
     assert related["humidifier_setpoint"] == eid(hass, "number", f"{MAC}_humidifier_setpoint")
     assert related["dehumidifier_setpoint"] == eid(
         hass, "number", f"{MAC}_dehumidifier_setpoint"

@@ -439,6 +439,14 @@ class ResideoClient:
             mac, "dehumidifier/setpoint", {"SetPointValue": int(round(value))}
         )
 
+    async def set_humidifier_enabled(self, mac: str, enabled: bool) -> dict[str, Any]:
+        """Enable or disable the humidifier. ✅ verified live (spec §4)."""
+        return await self._command(mac, "humidifier/status", {"Enable": bool(enabled)})
+
+    async def set_dehumidifier_enabled(self, mac: str, enabled: bool) -> dict[str, Any]:
+        """Enable or disable the dehumidifier. ✅ verified live (spec §4)."""
+        return await self._command(mac, "dehumidifier/status", {"Enable": bool(enabled)})
+
     async def set_setpoint_capabilities(
         self,
         mac: str,

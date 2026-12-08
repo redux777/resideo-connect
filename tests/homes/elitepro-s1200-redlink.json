@@ -964,6 +964,40 @@
               "direction": "AppInitiated",
               "success": true
             }
+          },
+          {
+            "at": "2026-12-08T14:23:01.000+00:00",
+            "command": "humidifier/status",
+            "body": {
+              "Enable": true,
+              "ChannelId": "ds-notification-service"
+            },
+            "result": {
+              "TransactionId": "gs9zy3LR8OalHNUf"
+            },
+            "confirmation": {
+              "at": "2026-12-08T14:23:02.888+00:00",
+              "change": "changeHumidifierEnabled",
+              "direction": "AppInitiated",
+              "success": true
+            }
+          },
+          {
+            "at": "2026-12-08T14:23:01.200+00:00",
+            "command": "dehumidifier/status",
+            "body": {
+              "Enable": true,
+              "ChannelId": "ds-notification-service"
+            },
+            "result": {
+              "TransactionId": "5pAnoEp7SbhVF-5g"
+            },
+            "confirmation": {
+              "at": "2026-12-08T14:23:03.026+00:00",
+              "change": "changeDehumidifierEnabled",
+              "direction": "AppInitiated",
+              "success": true
+            }
           }
         ],
         "drift": {

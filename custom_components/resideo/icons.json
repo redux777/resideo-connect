@@ -89,6 +89,8 @@
       "adaptive_recovery": { "default": "mdi:autorenew" },
       "schedule": { "default": "mdi:calendar-check" },
       "emergency_heat": { "default": "mdi:radiator" },
+      "humidifier_enabled": { "default": "mdi:air-humidifier" },
+      "dehumidifier_enabled": { "default": "mdi:air-humidifier-off" },
       "exclude_motion": { "default": "mdi:motion-sensor-off" },
       "exclude_temperature": { "default": "mdi:thermometer-off" },
       "room_priority": { "default": "mdi:home-thermometer" },

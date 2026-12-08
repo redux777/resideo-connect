@@ -129,6 +129,8 @@ _RELATED_ENTITIES: tuple[tuple[str, str], ...] = (
     ("binary_sensor", "stage_3_active"),
     ("binary_sensor", "stage_4_active"),
     ("switch", "emergency_heat"),
+    ("switch", "humidifier_enabled"),
+    ("switch", "dehumidifier_enabled"),
     ("number", "humidifier_setpoint"),
     ("number", "dehumidifier_setpoint"),
     ("binary_sensor", "humidifier_running"),
@@ -265,6 +267,8 @@ class ResideoClimate(OptimisticWriteMixin, ResideoEntity, ClimateEntity):
                 in (config.system_switch_capabilities if config else [])
             ),
             "setpoint_status": device.setpoint_status,
+            "humidifier_enabled": config.humidifier_enabled if config else None,
+            "dehumidifier_enabled": config.dehumidifier_enabled if config else None,
             "humidifier_setpoint": device.humidifier_setpoint,
             "humidifier_running": device.humidifier_running,
             "dehumidifier_setpoint": device.dehumidifier_setpoint,

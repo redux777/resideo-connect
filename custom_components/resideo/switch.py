@@ -98,6 +98,26 @@ DEVICE_SWITCHES: tuple[ResideoSwitchEntityDescription, ...] = (
         exists_fn=lambda d: SYSTEM_SWITCH_EMERGENCY_HEAT
         in (d.configuration.system_switch_capabilities or []),
     ),
+    ResideoSwitchEntityDescription(
+        key="humidifier_enabled",
+        translation_key="humidifier_enabled",
+        value_fn=lambda d: d.configuration.humidifier_enabled,
+        set_fn=lambda api, mac, on: api.async_set_humidifier_enabled(mac, on),
+        exists_fn=lambda d: (
+            d.configuration.humidifier_configured
+            or d.thermostat.humidifier_setpoint is not None
+        ),
+    ),
+    ResideoSwitchEntityDescription(
+        key="dehumidifier_enabled",
+        translation_key="dehumidifier_enabled",
+        value_fn=lambda d: d.configuration.dehumidifier_enabled,
+        set_fn=lambda api, mac, on: api.async_set_dehumidifier_enabled(mac, on),
+        exists_fn=lambda d: (
+            d.configuration.dehumidifier_configured
+            or d.thermostat.dehumidifier_setpoint is not None
+        ),
+    ),
 )
 
 

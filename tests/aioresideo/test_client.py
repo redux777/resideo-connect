@@ -322,3 +322,29 @@ async def test_set_priority_follow_me_omits_selected_rooms(session) -> None:
         },
         "ChannelId": "ds-notification-service",
     }
+
+
+async def test_set_humidifier_and_dehumidifier_enabled(session) -> None:
+    """Humidifier and dehumidifier status toggles send Enable bool to */status."""
+    client = _fresh_client(session)
+    seen_hum: dict = {}
+    seen_dehum: dict = {}
+
+    def capture_hum(url, **kwargs):
+        seen_hum.update(kwargs["json"])
+        return CallbackResult(status=202, payload={"TransactionId": "tx-hum-1"})
+
+    def capture_dehum(url, **kwargs):
+        seen_dehum.update(kwargs["json"])
+        return CallbackResult(status=202, payload={"TransactionId": "tx-dehum-1"})
+
+    with aioresponses() as m:
+        m.put(f"{DEVICE_URL_V1}/humidifier/status", callback=capture_hum)
+        m.put(f"{DEVICE_URL_V1}/dehumidifier/status", callback=capture_dehum)
+        resp_hum = await client.set_humidifier_enabled(MAC, False)
+        resp_dehum = await client.set_dehumidifier_enabled(MAC, True)
+
+    assert resp_hum == {"TransactionId": "tx-hum-1"}
+    assert resp_dehum == {"TransactionId": "tx-dehum-1"}
+    assert seen_hum == {"Enable": False, "ChannelId": "ds-notification-service"}
+    assert seen_dehum == {"Enable": True, "ChannelId": "ds-notification-service"}

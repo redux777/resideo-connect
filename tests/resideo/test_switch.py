@@ -159,6 +159,47 @@ async def test_room_priority_switches_and_mode_select(
     assert fourth_call.args == (MAC, "PickARoom", [0, 1])
 
 
+async def test_humidifier_and_dehumidifier_switches_spawn_when_disabled_and_toggle(
+    hass: HomeAssistant, mock_config_entry, mock_api, configuration_data, device_shadow
+) -> None:
+    """Both humidification toggles and setpoint numbers exist even while toggled off."""
+    from .conftest import setup_integration
+
+    configuration_data["Reported"]["StageConfigurationIndoorAirQuality"] = {
+        "Humidifier": True,
+        "Dehumidifier": True,
+        "Ventilator": False,
+    }
+    configuration_data["Reported"]["HumidifierEnabled"] = False
+    configuration_data["Reported"]["DehumidifierEnabled"] = False
+    device_shadow["Reported"]["HumidifierSetpoint"] = 40
+    device_shadow["Reported"]["DehumidifierSetpoint"] = 60
+
+    await setup_integration(hass, mock_config_entry, mock_api)
+
+    hum_sw = eid(hass, "switch", f"{MAC}_humidifier_enabled")
+    dehum_sw = eid(hass, "switch", f"{MAC}_dehumidifier_enabled")
+    hum_num = eid(hass, "number", f"{MAC}_humidifier_setpoint")
+    dehum_num = eid(hass, "number", f"{MAC}_dehumidifier_setpoint")
+
+    assert hass.states.get(hum_sw).state == "off"
+    assert hass.states.get(dehum_sw).state == "off"
+    assert hass.states.get(hum_num).state == "40"
+    assert hass.states.get(dehum_num).state == "60"
+
+    await hass.services.async_call("switch", "turn_on", {"entity_id": hum_sw}, blocking=True)
+    mock_api.async_set_humidifier_enabled.assert_awaited_once_with(MAC, True)
+    assert hass.states.get(hum_sw).state == "on"
+
+    await hass.services.async_call("switch", "turn_on", {"entity_id": dehum_sw}, blocking=True)
+    mock_api.async_set_dehumidifier_enabled.assert_awaited_once_with(MAC, True)
+    assert hass.states.get(dehum_sw).state == "on"
+
+    await hass.services.async_call("switch", "turn_off", {"entity_id": hum_sw}, blocking=True)
+    mock_api.async_set_humidifier_enabled.assert_awaited_with(MAC, False)
+    assert hass.states.get(hum_sw).state == "off"
+
+
 async def test_fan_mode_select(
     hass: HomeAssistant, init_integration, mock_api
 ) -> None:

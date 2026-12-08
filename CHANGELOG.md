@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.6.2] - 2026-12-08
+
+### Added
+- **Humidification & Dehumidification On/Off Toggles (`switch.py`, `client.py`, `configuration.py`)**:
+  - Added `switch.*_humidification` (`humidifier_enabled`) and `switch.*_dehumidification` (`dehumidifier_enabled`) entities backed by `PUT .../humidifier/status` and `PUT .../dehumidifier/status` (`{"Enable": true|false}`) and `/configuration` `Reported.HumidifierEnabled` / `Reported.DehumidifierEnabled`.
+  - Added `humidifier_configured` and `dehumidifier_configured` capability checks on `ResideoConfiguration` so both the enable switches and target setpoint numbers remain available even while humidification or dehumidification is toggled off.
+  - Exposed `humidifier_enabled`, `dehumidifier_enabled`, and their entity IDs under `ResideoClimate.extra_state_attributes["related_entities"]`.
+- **Thermostat Card Humidity Toggle Controls (`frontend/resideo-thermostat-card.js`, `CARD_VERSION = "0.6.2"`)**:
+  - Added compact per-tile On/Off toggle switches (`Humidify` and `Dehumidify`) in the **Humidity Controls** section of the augmented Thermostat card and **More Info** flyout, with disabled steppers, `Off` / saved-setpoint status readout, and collapsed progress bar when disabled, plus active running accent when operating.
+
 ## [v0.6.1] - 2026-12-07
 
 ### Security
