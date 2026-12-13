@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.7.0] - 2026-12-13
+
+### Added
+- **Outdoor Temperature & Outdoor Humidity Telemetry Graphing (`frontend/resideo-thermostat-card.js`, `CARD_VERSION = "0.7.0"`)**:
+  - Added **Outdoor Temperature** (`#5cb860`, long-dash `6 3`) and **Outdoor Humidity** (`#7986cb`, dotted `1.5 3`) curves on the shared temperature/humidity axes inside **History & Runtime**, with a 2-column axis-aligned legend using line swatches, dynamic height expansion (`136px` when indoor-vs-outdoor span exceeds `22°`), and `Out <temp>` / `Out <rh>%` scrub bar readouts.
+  - Added intelligent Home Assistant system fallback discovery (`discoverOutdoorEntities`) when the thermostat's own outdoor temperature or humidity sensor is missing, disabled, or unavailable — ranking dedicated outdoor/weather `sensor.*` entities and `weather.*` entities (with `significant_changes_only=0` attribute history extraction and automatic `°C` ↔ `°F` unit conversion), plus optional `outdoor_temp_entity` / `outdoor_humidity_entity` card config overrides.
+- **Per-Measurement Telemetry Toggles in Customize Drawer & Visual Editor**:
+  - Added a compact 2-column color-coded **Telemetry Elements** chip grid beneath **Expand Telemetry Graph by Default** in both the inline/More-Info **Customize** drawer and `<resideo-thermostat-card-editor>` to toggle individual chart series (`history_show_indoor_temp`, `history_show_outdoor_temp`, `history_show_indoor_humidity`, `history_show_outdoor_humidity`, `history_show_hvac_runtime`, `history_show_moisture_runtime`, `history_show_co2`, `history_show_voc`, `history_show_setpoints`), while keeping the aligned time axis visible whenever any panel is enabled.
+- **Direct Climate Outdoor Attributes & Related Entity Wiring (`climate.py`)**:
+  - Exposed `outdoor_temperature` (converted via `TemperatureConverter.convert` from `outdoor_temperature_unit(country_code)` to Home Assistant's configured temperature unit) and `outdoor_humidity` directly on `ResideoClimate.extra_state_attributes`, and added `outdoor_temperature` and `outdoor_humidity` to `related_entities`.
+
 ## [v0.6.2] - 2026-12-08
 
 ### Added

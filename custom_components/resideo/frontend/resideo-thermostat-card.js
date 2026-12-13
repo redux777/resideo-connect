@@ -59,6 +59,88 @@
       label: "Expand Telemetry Graph by Default",
       desc: "Start with History & Runtime expanded instead of collapsed",
     },
+    {
+      key: "history_show_indoor_temp",
+      parentKey: "show_history_graph",
+      group: "history_elements",
+      label: "Indoor Temperature",
+      shortLabel: "Indoor Temp",
+      desc: "Indoor temperature curve on the telemetry chart",
+      swatch: ["#ff9800"],
+    },
+    {
+      key: "history_show_outdoor_temp",
+      parentKey: "show_history_graph",
+      group: "history_elements",
+      label: "Outdoor Temperature",
+      shortLabel: "Outdoor Temp",
+      desc: "Outdoor temperature curve on the telemetry chart",
+      swatch: ["#5cb860"],
+    },
+    {
+      key: "history_show_indoor_humidity",
+      parentKey: "show_history_graph",
+      group: "history_elements",
+      label: "Indoor Humidity",
+      shortLabel: "Indoor Humidity",
+      desc: "Indoor relative humidity curve on the telemetry chart",
+      swatch: ["#00bcd4"],
+    },
+    {
+      key: "history_show_outdoor_humidity",
+      parentKey: "show_history_graph",
+      group: "history_elements",
+      label: "Outdoor Humidity",
+      shortLabel: "Outdoor Humidity",
+      desc: "Outdoor relative humidity curve on the telemetry chart",
+      swatch: ["#7986cb"],
+    },
+    {
+      key: "history_show_hvac_runtime",
+      parentKey: "show_history_graph",
+      group: "history_elements",
+      label: "HVAC Stage & Fan Runtime",
+      shortLabel: "HVAC & Fan",
+      desc: "Heating, cooling, aux, and fan runtime lane",
+      swatch: ["#ff9800", "#29b6f6"],
+    },
+    {
+      key: "history_show_moisture_runtime",
+      parentKey: "show_history_graph",
+      group: "history_elements",
+      label: "Humidifier & Dehumidifier Runtime",
+      shortLabel: "Hum / Dehum",
+      desc: "Humidifier and dehumidifier runtime lanes",
+      swatch: ["#00bcd4", "#7e57c2"],
+    },
+    {
+      key: "history_show_co2",
+      parentKey: "show_history_graph",
+      group: "history_elements",
+      label: "CO₂ Concentration",
+      shortLabel: "CO₂",
+      desc: "Carbon dioxide (ppm) curve on the IAQ chart",
+      swatch: ["#43a047"],
+    },
+    {
+      key: "history_show_voc",
+      parentKey: "show_history_graph",
+      group: "history_elements",
+      label: "VOC Index",
+      shortLabel: "VOC Index",
+      desc: "Volatile organic compounds curve on the IAQ chart",
+      swatch: ["#ab47bc"],
+    },
+    {
+      key: "history_show_setpoints",
+      parentKey: "show_history_graph",
+      group: "history_elements",
+      label: "Target Setpoints",
+      shortLabel: "Target Setpoints",
+      desc: "Heat & cool target setpoint step lines",
+      swatch: ["#ff8100", "#2b9af9"],
+      wide: true,
+    },
   ];
 
   const DEFAULT_SECTIONS = {
@@ -72,6 +154,15 @@
     show_air_quality: true,
     show_history_graph: true,
     history_expanded_default: false,
+    history_show_indoor_temp: true,
+    history_show_outdoor_temp: true,
+    history_show_indoor_humidity: true,
+    history_show_outdoor_humidity: true,
+    history_show_hvac_runtime: true,
+    history_show_moisture_runtime: true,
+    history_show_co2: true,
+    history_show_voc: true,
+    history_show_setpoints: true,
   };
 
   // Standard MDI cog SVG path (mirrors native .more-info ha-icon-button pattern)
@@ -100,6 +191,201 @@
     if (val === null || val === undefined || val === "") return null;
     const n = Number(val);
     return Number.isFinite(n) ? n : null;
+  }
+
+  function normalizeTempUnit(unit) {
+    if (!unit) return null;
+    const u = String(unit).trim().toUpperCase();
+    if (u === "C" || u === "°C" || u === "CELSIUS") return "C";
+    if (u === "F" || u === "°F" || u === "FAHRENHEIT") return "F";
+    return null;
+  }
+
+  function convertTempUnit(val, fromUnit, toUnit) {
+    const n = toNumber(val);
+    if (n === null) return null;
+    const from = normalizeTempUnit(fromUnit);
+    const to = normalizeTempUnit(toUnit);
+    if (!from || !to || from === to) return n;
+    if (from === "C" && to === "F") return (n * 9) / 5 + 32;
+    if (from === "F" && to === "C") return ((n - 32) * 5) / 9;
+    return n;
+  }
+
+  const OUTDOOR_SENSOR_EXCLUDE_RE =
+    /\b(indoor|inside|interior|internal|return|discharge|supply|duct|setpoint|target|threshold|fault|dehum|humidifier|dehumidifier|cpu|gpu|processor|memory|disk|drive|nvme|ssd|hdd|ups|pdu|battery|fridge|refrigerator|freezer|oven|stove|dishwasher|washer|dryer|water|pool|spa|hot tub|aquarium|terrarium|soil|pond|grill|smoker|meat|probe|attic|basement|crawlspace|crawl space|garage|closet|server|rack|cabinet|printer|nozzle|bed|feels like|apparent|dew point|dewpoint|wet bulb|wind chill|heat index|forecast|tomorrow|hourly|daily|daytime|overnight|min|max|high|low|delta)\b/;
+  const OUTDOOR_STRONG_RE = /\b(outdoor|outdoors|outside|exterior|external)\b/;
+  const OUTDOOR_WEATHER_RE =
+    /\b(weather|ecowitt|tempest|ambient weather|acurite|netatmo|openweathermap|pirateweather|nws|accuweather)\b/;
+  const OUTDOOR_SPACE_RE = /\b(porch|patio|yard|backyard|front yard|garden|balcony|deck|rooftop)\b/;
+
+  function normalizeEntityLabel(entityId, friendlyName) {
+    return `${entityId} ${friendlyName || ""}`
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/[._-]+/g, " ")
+      .toLowerCase();
+  }
+
+  function buildOutdoorSource(entityId, stateObj, metric, targetTempUnit) {
+    if (!entityId || !stateObj) return null;
+    const attrs = stateObj.attributes || {};
+    if (entityId.startsWith("weather.")) {
+      const unit =
+        metric === "temp"
+          ? attrs.temperature_unit || targetTempUnit || "°F"
+          : "%";
+      const rawVal = metric === "temp" ? attrs.temperature : attrs.humidity;
+      const liveValue =
+        metric === "temp"
+          ? convertTempUnit(rawVal, unit, targetTempUnit)
+          : toNumber(rawVal);
+      if (liveValue === null) return null;
+      return { entityId, kind: "weather", attr: metric === "temp" ? "temperature" : "humidity", unit, liveValue };
+    }
+    const unit = attrs.unit_of_measurement || (metric === "temp" ? targetTempUnit : "%");
+    const liveValue =
+      metric === "temp"
+        ? convertTempUnit(stateObj.state, unit, targetTempUnit)
+        : toNumber(stateObj.state);
+    if (liveValue === null) return null;
+    return { entityId, kind: "sensor", attr: null, unit, liveValue };
+  }
+
+  function discoverOutdoorEntities(hass, targetTempUnit) {
+    const states = hass?.states;
+    if (!states) return { temp: null, hum: null };
+
+    let bestTemp = null;
+    let bestTempScore = -1;
+    let bestHum = null;
+    let bestHumScore = -1;
+    const defaultUnit = hass.config?.unit_system?.temperature || targetTempUnit || "°F";
+
+    for (const [entityId, st] of Object.entries(states)) {
+      if (!isValidState(st)) continue;
+      const attrs = st.attributes || {};
+      const norm = normalizeEntityLabel(entityId, attrs.friendly_name);
+
+      if (entityId.startsWith("sensor.")) {
+        if (OUTDOOR_SENSOR_EXCLUDE_RE.test(norm)) continue;
+        const val = toNumber(st.state);
+        if (val === null) continue;
+
+        let baseScore = 0;
+        if (OUTDOOR_STRONG_RE.test(norm)) baseScore = 100;
+        else if (OUTDOOR_WEATHER_RE.test(norm)) baseScore = 65;
+        else if (OUTDOOR_SPACE_RE.test(norm)) baseScore = 45;
+        else continue;
+
+        if (attrs.integration === "resideo") baseScore += 50;
+        if (attrs.state_class === "measurement") baseScore += 10;
+        if (/\b(average|mean|median)\b/.test(norm)) baseScore -= 5;
+
+        const isTemp =
+          (attrs.device_class === "temperature" || normalizeTempUnit(attrs.unit_of_measurement) !== null) &&
+          val >= -80 &&
+          val <= 150;
+        if (isTemp) {
+          let score = baseScore;
+          if (attrs.device_class === "temperature") score += 20;
+          if (/\b(outdoor|outside) (temp|temperature)\b/.test(norm)) score += 30;
+          if (score > bestTempScore) {
+            const src = buildOutdoorSource(entityId, st, "temp", targetTempUnit);
+            if (src) {
+              bestTemp = src;
+              bestTempScore = score;
+            }
+          }
+        }
+
+        const isHum =
+          (attrs.device_class === "humidity" ||
+            (attrs.unit_of_measurement === "%" && !attrs.device_class && /\b(humidity|rh)\b/.test(norm))) &&
+          val >= 0 &&
+          val <= 100;
+        if (isHum) {
+          let score = baseScore;
+          if (attrs.device_class === "humidity") score += 20;
+          if (/\b(outdoor|outside) (humidity|rh)\b/.test(norm)) score += 30;
+          if (score > bestHumScore) {
+            const src = buildOutdoorSource(entityId, st, "hum", targetTempUnit);
+            if (src) {
+              bestHum = src;
+              bestHumScore = score;
+            }
+          }
+        }
+      } else if (entityId.startsWith("weather.")) {
+        let score = 15;
+        if (entityId === "weather.home" || entityId === "weather.forecast_home") score += 35;
+        if (/\b(outdoor|outside|local|home|current)\b/.test(norm)) score += 15;
+        const hasT = toNumber(attrs.temperature) !== null;
+        const hasH = toNumber(attrs.humidity) !== null && Number(attrs.humidity) >= 0 && Number(attrs.humidity) <= 100;
+        if (hasT && hasH) score += 5;
+
+        if (hasT && score > bestTempScore) {
+          const src = buildOutdoorSource(
+            entityId,
+            { ...st, attributes: { ...attrs, temperature_unit: attrs.temperature_unit || defaultUnit } },
+            "temp",
+            targetTempUnit
+          );
+          if (src) {
+            bestTemp = src;
+            bestTempScore = score;
+          }
+        }
+        if (hasH && score > bestHumScore) {
+          const src = buildOutdoorSource(entityId, st, "hum", targetTempUnit);
+          if (src) {
+            bestHum = src;
+            bestHumScore = score;
+          }
+        }
+      }
+    }
+
+    return { temp: bestTemp, hum: bestHum };
+  }
+
+  function renderTelemetryChipsHtml(prefs, mode, parentOff) {
+    const items = SECTION_META.filter((m) => m.group === "history_elements");
+    const chips = items
+      .map(({ key, shortLabel, label, swatch, wide }) => {
+        const active = prefs[key] !== false;
+        const bgStyle =
+          swatch.length > 1
+            ? `background:linear-gradient(135deg, ${swatch[0]} 50%, ${swatch[1]} 50%)`
+            : `background:${swatch[0]}`;
+        const dataAttrs =
+          mode === "editor"
+            ? `data-editor-toggle="${key}"`
+            : `data-action="toggle-pref" data-key="${key}"`;
+        return `
+          <button
+            type="button"
+            class="drawer-chip${wide ? " drawer-chip-wide" : ""}"
+            aria-pressed="${active ? "true" : "false"}"
+            aria-label="${escapeHtml(label)}"
+            ${dataAttrs}
+            ${parentOff ? 'disabled aria-disabled="true"' : ""}
+          >
+            <span class="chip-swatch" style="${bgStyle}"></span>
+            <span class="drawer-chip-lbl">${escapeHtml(shortLabel)}</span>
+            <span class="drawer-chip-ind" aria-hidden="true">${active ? "✓" : ""}</span>
+          </button>
+        `;
+      })
+      .join("");
+    return `
+      <div class="drawer-subpanel-hdr">Telemetry Elements</div>
+      <div class="drawer-chip-grid">${chips}</div>
+    `;
+  }
+
+  function renderLegendSwatch(color, dash = "") {
+    const dashAttr = dash ? ` stroke-dasharray="${dash}"` : "";
+    return `<svg class="hist-swatch" viewBox="0 0 14 6" aria-hidden="true"><line x1="1" y1="3" x2="13" y2="3" stroke="${color}" stroke-width="2" stroke-linecap="round"${dashAttr}/></svg>`;
   }
 
   function isResideoEntity(hass, entityId) {
@@ -273,6 +559,20 @@
       const raw = pt.state;
       const valid = raw !== undefined && raw !== null && raw !== "unknown" && raw !== "unavailable" && raw !== "";
       out.push({ ts, state: valid ? String(raw) : null });
+    }
+    out.sort((a, b) => a.ts - b.ts);
+    return out;
+  }
+
+  function parseAttributeHistoryEvents(series, attrName, transformFn = null) {
+    if (!Array.isArray(series) || series.length === 0) return [];
+    const out = [];
+    for (const pt of series) {
+      const ts = Date.parse(pt.last_updated || pt.last_changed || "");
+      if (!Number.isFinite(ts)) continue;
+      const num = toNumber(pt.attributes?.[attrName]);
+      const val = num !== null ? (transformFn ? transformFn(num, pt.attributes) : num) : null;
+      out.push({ ts, state: val !== null && Number.isFinite(val) ? String(val) : null });
     }
     out.sort((a, b) => a.ts - b.ts);
     return out;
@@ -716,6 +1016,84 @@
     return path;
   }
 
+  const CHIP_TOGGLE_STYLES = `
+    .drawer-subpanel {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 6px 0 6px 10px;
+      border-top: 1px solid color-mix(in srgb, var(--divider-color, #888) 18%, transparent);
+    }
+    .drawer-subpanel.disabled {
+      opacity: 0.45;
+    }
+    .drawer-subpanel-hdr {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--secondary-text-color);
+    }
+    .drawer-chip-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .drawer-chip {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 36px;
+      padding: 6px 9px;
+      border-radius: 9px;
+      border: 1px solid color-mix(in srgb, var(--divider-color, #888) 28%, transparent);
+      background: color-mix(in srgb, var(--primary-text-color) 3%, transparent);
+      color: var(--secondary-text-color);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      text-align: left;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .drawer-chip-wide {
+      grid-column: 1 / -1;
+    }
+    .drawer-chip[aria-pressed="true"] {
+      background: color-mix(in srgb, var(--primary-color, #03a9f4) 12%, transparent);
+      border-color: color-mix(in srgb, var(--primary-color, #03a9f4) 42%, transparent);
+      color: var(--primary-text-color);
+    }
+    .drawer-chip:disabled {
+      cursor: not-allowed;
+    }
+    .chip-swatch {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      flex: none;
+    }
+    .drawer-chip[aria-pressed="false"] .chip-swatch {
+      opacity: 0.45;
+    }
+    .drawer-chip-lbl {
+      flex: 1 1 auto;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .drawer-chip-ind {
+      flex: none;
+      width: 12px;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--primary-color, #03a9f4);
+    }
+  `;
+
   const EXTENSIONS_STYLES = `
     :host {
       display: block;
@@ -892,6 +1270,7 @@
       font-size: 11px;
       color: var(--secondary-text-color);
     }
+    ${CHIP_TOGGLE_STYLES}
 
     /* Accessible Switch Control */
     .r-switch {
@@ -1853,11 +2232,39 @@
       flex-wrap: wrap;
       font-size: 11px;
     }
+    .hist-legend-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      gap: 3px 10px;
+      font-size: 11px;
+    }
+    .hist-legend-col {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      min-width: 0;
+    }
+    .hist-legend-col.right {
+      align-items: flex-end;
+    }
     .hist-legend-item {
       display: inline-flex;
       align-items: center;
       gap: 5px;
       min-width: 0;
+    }
+    .hist-swatch {
+      width: 14px;
+      height: 6px;
+      flex: none;
+      display: block;
+    }
+    .hist-series-lbl {
+      font-size: 10px;
+      font-weight: 600;
+      color: var(--secondary-text-color);
     }
     .hist-dot {
       width: 7px;
@@ -1883,6 +2290,9 @@
     }
     .hist-plot.temp {
       height: 116px;
+    }
+    .hist-plot.temp.wide-span {
+      height: 136px;
     }
     .hist-plot.iaq {
       height: 84px;
@@ -2421,9 +2831,10 @@
       });
     }
 
-    _resolveHistoryEntities(model) {
-      const rel = model?.related || {};
+    _findRelatedEntity(related, relKey, domain, ...suffixes) {
       const states = this._hass?.states || {};
+      if (related[relKey] && related[relKey] in states) return related[relKey];
+      if (related[relKey]) return related[relKey];
       const prefixes = new Set();
       if (this._entityId?.includes(".")) {
         const base = this._entityId.split(".")[1];
@@ -2432,7 +2843,7 @@
           prefixes.add(`${base}n`);
         }
       }
-      for (const relId of [rel.equipment_status, rel.hvac_status_summary, rel.indoor_temperature]) {
+      for (const relId of [related.equipment_status, related.hvac_status_summary, related.indoor_temperature]) {
         if (relId && relId.includes(".")) {
           const obj = relId.split(".")[1];
           for (const suf of ["_equipment_status", "_hvac_status", "_indoor_temperature"]) {
@@ -2440,45 +2851,61 @@
           }
         }
       }
-
-      const findEntity = (relKey, domain, ...suffixes) => {
-        if (rel[relKey] && rel[relKey] in states) return rel[relKey];
-        if (rel[relKey]) return rel[relKey];
-        for (const pfx of prefixes) {
-          for (const suf of suffixes) {
-            const candidate = `${domain}.${pfx}_${suf}`;
-            if (candidate in states) return candidate;
-          }
+      for (const pfx of prefixes) {
+        for (const suf of suffixes) {
+          const candidate = `${domain}.${pfx}_${suf}`;
+          if (candidate in states) return candidate;
         }
-        return null;
-      };
+      }
+      return null;
+    }
+
+    _historyCacheKey(model, range = this._historyRange || "24h") {
+      const tSrc = model?.outdoorTempSource?.entityId || "";
+      const hSrc = model?.outdoorHumSource?.entityId || "";
+      return `${this._entityId}:${range}:${tSrc}:${hSrc}`;
+    }
+
+    _resolveHistoryEntities(model) {
+      const rel = model?.related || {};
+      const findEntity = (relKey, domain, ...suffixes) =>
+        this._findRelatedEntity(rel, relKey, domain, ...suffixes);
+
+      const outdoorTempSource = model?.outdoorTempSource || null;
+      const outdoorHumSource = model?.outdoorHumSource || null;
 
       return {
-        indoorTemp: findEntity("indoor_temperature", "sensor", "indoor_temperature"),
-        indoorHum: findEntity("indoor_humidity", "sensor", "indoor_humidity"),
-        heatSetpoint: findEntity("heat_setpoint", "sensor", "heat_setpoint"),
-        coolSetpoint: findEntity("cool_setpoint", "sensor", "cool_setpoint"),
-        equipmentStatus: findEntity("equipment_status", "sensor", "equipment_status"),
-        currentStage: findEntity("current_stage", "sensor", "current_stage"),
-        backupHeatActive: findEntity("backup_heat_active", "binary_sensor", "backup_heat_active"),
-        emergencyHeat: findEntity("emergency_heat", "switch", "emergency_heat"),
-        fanRunning: findEntity("fan_running", "binary_sensor", "fan"),
-        stage1: findEntity("stage_1_active", "binary_sensor", "stage_1_running"),
-        stage2: findEntity("stage_2_active", "binary_sensor", "stage_2_running"),
-        stage3: findEntity("stage_3_active", "binary_sensor", "stage_3_running"),
-        stage4: findEntity("stage_4_active", "binary_sensor", "stage_4_running"),
-        humidRunning: findEntity("humidifier_running", "binary_sensor", "humidifier"),
-        dehumRunning: findEntity("dehumidifier_running", "binary_sensor", "dehumidifier"),
-        co2: findEntity("co2", "sensor", "carbon_dioxide"),
-        tvoc: findEntity("tvoc", "sensor", "voc"),
-        airQuality: findEntity("air_quality", "sensor", "air_quality"),
+        entityMap: {
+          indoorTemp: findEntity("indoor_temperature", "sensor", "indoor_temperature"),
+          indoorHum: findEntity("indoor_humidity", "sensor", "indoor_humidity"),
+          outdoorTemp: outdoorTempSource?.kind === "sensor" ? outdoorTempSource.entityId : null,
+          outdoorHum: outdoorHumSource?.kind === "sensor" ? outdoorHumSource.entityId : null,
+          heatSetpoint: findEntity("heat_setpoint", "sensor", "heat_setpoint"),
+          coolSetpoint: findEntity("cool_setpoint", "sensor", "cool_setpoint"),
+          equipmentStatus: findEntity("equipment_status", "sensor", "equipment_status"),
+          currentStage: findEntity("current_stage", "sensor", "current_stage"),
+          backupHeatActive: findEntity("backup_heat_active", "binary_sensor", "backup_heat_active"),
+          emergencyHeat: findEntity("emergency_heat", "switch", "emergency_heat"),
+          fanRunning: findEntity("fan_running", "binary_sensor", "fan"),
+          stage1: findEntity("stage_1_active", "binary_sensor", "stage_1_running"),
+          stage2: findEntity("stage_2_active", "binary_sensor", "stage_2_running"),
+          stage3: findEntity("stage_3_active", "binary_sensor", "stage_3_running"),
+          stage4: findEntity("stage_4_active", "binary_sensor", "stage_4_running"),
+          humidRunning: findEntity("humidifier_running", "binary_sensor", "humidifier"),
+          dehumRunning: findEntity("dehumidifier_running", "binary_sensor", "dehumidifier"),
+          co2: findEntity("co2", "sensor", "carbon_dioxide"),
+          tvoc: findEntity("tvoc", "sensor", "voc"),
+          airQuality: findEntity("air_quality", "sensor", "air_quality"),
+        },
+        outdoorTempSource,
+        outdoorHumSource,
       };
     }
 
     async _ensureHistoryData(model, force = false) {
       if (!this._hass || !this._entityId) return;
       const range = this._historyRange || "24h";
-      const cacheKey = `${this._entityId}:${range}`;
+      const cacheKey = this._historyCacheKey(model, range);
       const cached = this._historyCache[cacheKey];
       if (!force && cached && Date.now() - cached.fetchedAt < HISTORY_CACHE_TTL_MS) {
         if (this._historyData !== cached.data) {
@@ -2489,9 +2916,17 @@
         return;
       }
 
-      const entityMap = this._resolveHistoryEntities(model);
+      const resolved = this._resolveHistoryEntities(model);
+      const { entityMap, outdoorTempSource, outdoorHumSource } = resolved;
       const entityIds = [...new Set(Object.values(entityMap).filter(Boolean))];
-      if (entityIds.length === 0) return;
+      const weatherEntityIds = [
+        ...new Set(
+          [outdoorTempSource, outdoorHumSource]
+            .filter((s) => s?.kind === "weather" && s.entityId)
+            .map((s) => s.entityId)
+        ),
+      ];
+      if (entityIds.length === 0 && weatherEntityIds.length === 0) return;
 
       const reqId = `${cacheKey}:${Date.now()}`;
       this._activeHistReq = reqId;
@@ -2504,16 +2939,35 @@
       const startMs = endMs - hours * 3600 * 1000;
       const startIso = new Date(startMs).toISOString();
       const endIso = new Date(endMs).toISOString();
-      const query =
-        `history/period/${encodeURIComponent(startIso)}` +
-        `?filter_entity_id=${encodeURIComponent(entityIds.join(","))}` +
-        `&end_time=${encodeURIComponent(endIso)}` +
-        `&minimal_response&no_attributes`;
+
+      const sensorPromise =
+        entityIds.length > 0
+          ? this._hass.callApi(
+              "GET",
+              `history/period/${encodeURIComponent(startIso)}` +
+                `?filter_entity_id=${encodeURIComponent(entityIds.join(","))}` +
+                `&end_time=${encodeURIComponent(endIso)}` +
+                `&minimal_response&no_attributes`
+            )
+          : Promise.resolve([]);
+
+      const weatherPromise =
+        weatherEntityIds.length > 0
+          ? this._hass
+              .callApi(
+                "GET",
+                `history/period/${encodeURIComponent(startIso)}` +
+                  `?filter_entity_id=${encodeURIComponent(weatherEntityIds.join(","))}` +
+                  `&end_time=${encodeURIComponent(endIso)}` +
+                  `&significant_changes_only=0`
+              )
+              .catch(() => [])
+          : Promise.resolve([]);
 
       try {
-        const raw = await this._hass.callApi("GET", query);
+        const [raw, weatherRaw] = await Promise.all([sensorPromise, weatherPromise]);
         if (this._activeHistReq !== reqId) return;
-        const parsed = this._buildHistoryModel(raw, entityMap, model, range, startMs, endMs);
+        const parsed = this._buildHistoryModel(raw, weatherRaw, resolved, model, range, startMs, endMs);
         this._historyCache[cacheKey] = { fetchedAt: Date.now(), data: parsed };
         this._historyData = parsed;
         this._historyError = null;
@@ -2528,15 +2982,22 @@
       }
     }
 
-    _buildHistoryModel(rawList, entityMap, model, range, startMs, endMs) {
-      const byEntity = {};
-      if (Array.isArray(rawList)) {
-        for (const series of rawList) {
-          if (Array.isArray(series) && series.length > 0 && series[0]?.entity_id) {
-            byEntity[series[0].entity_id] = series;
+    _buildHistoryModel(rawList, weatherRawList, resolved, model, range, startMs, endMs) {
+      const { entityMap, outdoorTempSource, outdoorHumSource } = resolved;
+      const indexByEntity = (list) => {
+        const map = {};
+        if (Array.isArray(list)) {
+          for (const series of list) {
+            if (Array.isArray(series) && series.length > 0 && series[0]?.entity_id) {
+              map[series[0].entity_id] = series;
+            }
           }
         }
-      }
+        return map;
+      };
+
+      const byEntity = indexByEntity(rawList);
+      const weatherByEntity = indexByEntity(weatherRawList);
 
       const byRole = {};
       for (const [role, eid] of Object.entries(entityMap)) {
@@ -2564,6 +3025,60 @@
         N,
         model.currentHumidity
       );
+
+      let outdoorTemp = null;
+      if (outdoorTempSource?.kind === "weather") {
+        const events = parseAttributeHistoryEvents(
+          weatherByEntity[outdoorTempSource.entityId],
+          "temperature",
+          (val, ptAttrs) => convertTempUnit(val, ptAttrs?.temperature_unit || outdoorTempSource.unit, model.tempUnit)
+        );
+        outdoorTemp = sampleNumericBuckets(
+          events,
+          startMs,
+          endMs,
+          N,
+          outdoorTempSource.liveValue ?? model.outdoorTemp
+        );
+      } else if (outdoorTempSource?.kind === "sensor") {
+        const events = parseHistoryEvents(byRole.outdoorTemp).map((ev) => {
+          if (ev.state === null) return ev;
+          const conv = convertTempUnit(ev.state, outdoorTempSource.unit, model.tempUnit);
+          return { ts: ev.ts, state: conv !== null ? String(conv) : null };
+        });
+        outdoorTemp = sampleNumericBuckets(
+          events,
+          startMs,
+          endMs,
+          N,
+          outdoorTempSource.liveValue ?? model.outdoorTemp
+        );
+      }
+
+      let outdoorHum = null;
+      if (outdoorHumSource?.kind === "weather") {
+        const events = parseAttributeHistoryEvents(
+          weatherByEntity[outdoorHumSource.entityId],
+          "humidity",
+          (val) => (val >= 0 && val <= 100 ? val : null)
+        );
+        outdoorHum = sampleNumericBuckets(
+          events,
+          startMs,
+          endMs,
+          N,
+          outdoorHumSource.liveValue ?? model.outdoorHumidity
+        );
+      } else if (outdoorHumSource?.kind === "sensor") {
+        outdoorHum = sampleNumericBuckets(
+          parseHistoryEvents(byRole.outdoorHum),
+          startMs,
+          endMs,
+          N,
+          outdoorHumSource.liveValue ?? model.outdoorHumidity
+        );
+      }
+
       const heatSetpoint = sampleStepBuckets(
         parseHistoryEvents(byRole.heatSetpoint),
         startMs,
@@ -2608,7 +3123,9 @@
 
       const hasAnyHistory =
         Boolean(temp.values.some((v) => v !== null)) ||
+        Boolean(outdoorTemp?.values.some((v) => v !== null)) ||
         Boolean(hum.values.some((v) => v !== null)) ||
+        Boolean(outdoorHum?.values.some((v) => v !== null)) ||
         hvac.blocks.length > 0 ||
         Boolean(co2?.values.some((v) => v !== null)) ||
         Boolean(voc?.values.some((v) => v !== null));
@@ -2621,7 +3138,9 @@
         bucketTimes,
         hasAnyHistory,
         temp,
+        outdoorTemp,
         hum,
+        outdoorHum,
         heatSetpoint,
         coolSetpoint,
         hvac,
@@ -2634,49 +3153,93 @@
     }
 
     _buildIdleScrubSummary(data, model) {
+      const prefs = model.prefs || {};
       const bits = [];
-      const curT = model.currentTemp ?? data.temp.current;
-      if (curT !== null && curT !== undefined) bits.push(escapeHtml(formatChartTemp(curT, model.tempUnit)));
-      const curH = model.currentHumidity ?? data.hum.current;
-      if (curH !== null && curH !== undefined) bits.push(`${Math.round(curH)}%`);
-      bits.push(escapeHtml(model.runningMode || "Idle"));
-      const curC = model.co2 ?? data.co2?.current;
-      if (curC !== null && curC !== undefined) bits.push(`${Math.round(curC)} ppm`);
-      const curV = model.voc ?? data.voc?.current;
-      if (curV !== null && curV !== undefined) bits.push(`VOC ${Math.round(curV)}`);
+      if (prefs.history_show_indoor_temp !== false) {
+        const curT = model.currentTemp ?? data.temp.current;
+        if (curT !== null && curT !== undefined) bits.push(escapeHtml(formatChartTemp(curT, model.tempUnit)));
+      }
+      if (prefs.history_show_outdoor_temp !== false) {
+        const curOT = model.outdoorTemp ?? data.outdoorTemp?.current;
+        if (curOT !== null && curOT !== undefined) bits.push(`Out ${escapeHtml(formatChartTemp(curOT, model.tempUnit))}`);
+      }
+      if (prefs.history_show_indoor_humidity !== false) {
+        const curH = model.currentHumidity ?? data.hum.current;
+        if (curH !== null && curH !== undefined) bits.push(`${Math.round(curH)}%`);
+      }
+      if (prefs.history_show_outdoor_humidity !== false) {
+        const curOH = model.outdoorHumidity ?? data.outdoorHum?.current;
+        if (curOH !== null && curOH !== undefined) bits.push(`Out ${Math.round(curOH)}%`);
+      }
+      if (prefs.history_show_hvac_runtime !== false) {
+        bits.push(escapeHtml(model.runningMode || "Idle"));
+      }
+      if (prefs.history_show_co2 !== false) {
+        const curC = model.co2 ?? data.co2?.current;
+        if (curC !== null && curC !== undefined) bits.push(`${Math.round(curC)} ppm`);
+      }
+      if (prefs.history_show_voc !== false) {
+        const curV = model.voc ?? data.voc?.current;
+        if (curV !== null && curV !== undefined) bits.push(`VOC ${Math.round(curV)}`);
+      }
       return bits.join(" · ");
     }
 
     _buildCursorScrubSummary(data, model, idx) {
+      const prefs = model.prefs || {};
       const bits = [];
-      const tVal = data.temp.rawValues[idx] ?? data.temp.values[idx];
-      if (tVal !== null && tVal !== undefined) {
-        bits.push(`<span style="color:#ff9800">${escapeHtml(formatChartTemp(tVal, model.tempUnit))}</span>`);
+      if (prefs.history_show_indoor_temp !== false) {
+        const tVal = data.temp.rawValues[idx] ?? data.temp.values[idx];
+        if (tVal !== null && tVal !== undefined) {
+          bits.push(`<span style="color:#ff9800">${escapeHtml(formatChartTemp(tVal, model.tempUnit))}</span>`);
+        }
       }
-      const hVal = data.hum.rawValues[idx] ?? data.hum.values[idx];
-      if (hVal !== null && hVal !== undefined) {
-        bits.push(`<span style="color:#00bcd4">${Math.round(hVal)}%</span>`);
+      if (prefs.history_show_outdoor_temp !== false && data.outdoorTemp) {
+        const otVal = data.outdoorTemp.rawValues[idx] ?? data.outdoorTemp.values[idx];
+        if (otVal !== null && otVal !== undefined) {
+          bits.push(`<span style="color:#5cb860">Out ${escapeHtml(formatChartTemp(otVal, model.tempUnit))}</span>`);
+        }
       }
-      const modeKey = data.hvac.bucketModes[idx] || "idle";
-      if (modeKey !== "idle" && HVAC_MODE_META[modeKey]) {
-        const meta = HVAC_MODE_META[modeKey];
-        bits.push(`<span style="color:${meta.color}">${escapeHtml(meta.label)}</span>`);
-      } else {
-        bits.push(`<span>Idle</span>`);
+      if (prefs.history_show_indoor_humidity !== false) {
+        const hVal = data.hum.rawValues[idx] ?? data.hum.values[idx];
+        if (hVal !== null && hVal !== undefined) {
+          bits.push(`<span style="color:#00bcd4">${Math.round(hVal)}%</span>`);
+        }
       }
-      if (data.humid?.bucketActive[idx]) {
-        bits.push(`<span style="color:#00bcd4">Hum</span>`);
+      if (prefs.history_show_outdoor_humidity !== false && data.outdoorHum) {
+        const ohVal = data.outdoorHum.rawValues[idx] ?? data.outdoorHum.values[idx];
+        if (ohVal !== null && ohVal !== undefined) {
+          bits.push(`<span style="color:#7986cb">Out ${Math.round(ohVal)}%</span>`);
+        }
       }
-      if (data.dehum?.bucketActive[idx]) {
-        bits.push(`<span style="color:#7e57c2">Dehum</span>`);
+      if (prefs.history_show_hvac_runtime !== false) {
+        const modeKey = data.hvac.bucketModes[idx] || "idle";
+        if (modeKey !== "idle" && HVAC_MODE_META[modeKey]) {
+          const meta = HVAC_MODE_META[modeKey];
+          bits.push(`<span style="color:${meta.color}">${escapeHtml(meta.label)}</span>`);
+        } else {
+          bits.push(`<span>Idle</span>`);
+        }
       }
-      const cVal = data.co2 ? data.co2.rawValues[idx] ?? data.co2.values[idx] : null;
-      if (cVal !== null && cVal !== undefined) {
-        bits.push(`<span style="color:#43a047">${Math.round(cVal)} ppm</span>`);
+      if (prefs.history_show_moisture_runtime !== false) {
+        if (data.humid?.bucketActive[idx]) {
+          bits.push(`<span style="color:#00bcd4">Hum</span>`);
+        }
+        if (data.dehum?.bucketActive[idx]) {
+          bits.push(`<span style="color:#7e57c2">Dehum</span>`);
+        }
       }
-      const vVal = data.voc ? data.voc.rawValues[idx] ?? data.voc.values[idx] : null;
-      if (vVal !== null && vVal !== undefined) {
-        bits.push(`<span style="color:#ab47bc">VOC ${Math.round(vVal)}</span>`);
+      if (prefs.history_show_co2 !== false) {
+        const cVal = data.co2 ? data.co2.rawValues[idx] ?? data.co2.values[idx] : null;
+        if (cVal !== null && cVal !== undefined) {
+          bits.push(`<span style="color:#43a047">${Math.round(cVal)} ppm</span>`);
+        }
+      }
+      if (prefs.history_show_voc !== false) {
+        const vVal = data.voc ? data.voc.rawValues[idx] ?? data.voc.values[idx] : null;
+        if (vVal !== null && vVal !== undefined) {
+          bits.push(`<span style="color:#ab47bc">VOC ${Math.round(vVal)}</span>`);
+        }
       }
       return bits.join(" · ");
     }
@@ -2864,8 +3427,89 @@
       const tempUnit =
         this._hass.states?.[related.discharge_temperature]?.attributes
           ?.unit_of_measurement ||
+        this._hass.states?.[related.indoor_temperature]?.attributes
+          ?.unit_of_measurement ||
+        this._hass.config?.unit_system?.temperature ||
         attrs.temperature_unit ||
         "°F";
+
+      const states = this._hass.states || {};
+      const ownOutdoorTempId = this._findRelatedEntity(
+        related,
+        "outdoor_temperature",
+        "sensor",
+        "outdoor_temperature"
+      );
+      const ownOutdoorHumId = this._findRelatedEntity(
+        related,
+        "outdoor_humidity",
+        "sensor",
+        "outdoor_humidity"
+      );
+
+      const overrideTempId = this._config?.outdoor_temp_entity || null;
+      const overrideHumId = this._config?.outdoor_humidity_entity || null;
+
+      let outdoorTempSource = null;
+      if (overrideTempId && states[overrideTempId]) {
+        outdoorTempSource =
+          buildOutdoorSource(overrideTempId, states[overrideTempId], "temp", tempUnit) ||
+          {
+            entityId: overrideTempId,
+            kind: overrideTempId.startsWith("weather.") ? "weather" : "sensor",
+            attr: overrideTempId.startsWith("weather.") ? "temperature" : null,
+            unit: tempUnit,
+            liveValue: null,
+          };
+      } else if (ownOutdoorTempId && isValidState(states[ownOutdoorTempId])) {
+        outdoorTempSource = buildOutdoorSource(
+          ownOutdoorTempId,
+          states[ownOutdoorTempId],
+          "temp",
+          tempUnit
+        );
+      }
+
+      let outdoorHumSource = null;
+      if (overrideHumId && states[overrideHumId]) {
+        outdoorHumSource =
+          buildOutdoorSource(overrideHumId, states[overrideHumId], "hum", tempUnit) ||
+          {
+            entityId: overrideHumId,
+            kind: overrideHumId.startsWith("weather.") ? "weather" : "sensor",
+            attr: overrideHumId.startsWith("weather.") ? "humidity" : null,
+            unit: "%",
+            liveValue: null,
+          };
+      } else if (ownOutdoorHumId && isValidState(states[ownOutdoorHumId])) {
+        outdoorHumSource = buildOutdoorSource(
+          ownOutdoorHumId,
+          states[ownOutdoorHumId],
+          "hum",
+          tempUnit
+        );
+      }
+
+      if (!outdoorTempSource || !outdoorHumSource) {
+        const discovered = discoverOutdoorEntities(this._hass, tempUnit);
+        if (!outdoorTempSource) outdoorTempSource = discovered.temp;
+        if (!outdoorHumSource) outdoorHumSource = discovered.hum;
+      }
+
+      const directOutdoorTemp = toNumber(attrs.outdoor_temperature);
+      const directOutdoorHum = toNumber(attrs.outdoor_humidity);
+      const outdoorTemp =
+        outdoorTempSource && ownOutdoorTempId && outdoorTempSource.entityId === ownOutdoorTempId
+          ? outdoorTempSource.liveValue
+          : directOutdoorTemp !== null && !overrideTempId
+            ? directOutdoorTemp
+            : outdoorTempSource?.liveValue ?? null;
+      const outdoorHumidity =
+        outdoorHumSource && ownOutdoorHumId && outdoorHumSource.entityId === ownOutdoorHumId
+          ? outdoorHumSource.liveValue
+          : directOutdoorHum !== null && !overrideHumId
+            ? directOutdoorHum
+            : outdoorHumSource?.liveValue ?? null;
 
       const currentTemp = this._readNum(
         related.indoor_temperature,
@@ -2953,6 +3597,10 @@
         returnTemp,
         deltaTemp,
         tempUnit,
+        outdoorTemp,
+        outdoorHumidity,
+        outdoorTempSource,
+        outdoorHumSource,
         co2,
         voc,
         co2Quality,
@@ -3006,6 +3654,10 @@
         dis: model.dischargeTemp,
         ret: model.returnTemp,
         dlt: model.deltaTemp,
+        ot: model.outdoorTemp,
+        oh: model.outdoorHumidity,
+        ots: model.outdoorTempSource?.entityId || null,
+        ohs: model.outdoorHumSource?.entityId || null,
         co2: model.co2,
         voc: model.voc,
         co2q: model.co2Quality,
@@ -3025,7 +3677,7 @@
         !this._historyError &&
         model?.prefs?.show_history_graph
       ) {
-        const cacheKey = `${this._entityId}:${this._historyRange || "24h"}`;
+        const cacheKey = this._historyCacheKey(model, this._historyRange || "24h");
         const cached = this._historyCache[cacheKey];
         if (!cached || Date.now() - cached.fetchedAt > 120000) {
           this._ensureHistoryData(model);
@@ -3123,7 +3775,22 @@
     }
 
     _renderDrawer(prefs) {
-      const rows = SECTION_META.map(({ key, parentKey, label, desc }) => {
+      const rows = [];
+      let renderedElementsPanel = false;
+      for (const item of SECTION_META) {
+        if (item.group === "history_elements") {
+          if (!renderedElementsPanel) {
+            renderedElementsPanel = true;
+            const parentOff = Boolean(item.parentKey && !prefs[item.parentKey]);
+            rows.push(`
+              <div class="drawer-row-sub drawer-subpanel${parentOff ? " disabled" : ""}">
+                ${renderTelemetryChipsHtml(prefs, "drawer", parentOff)}
+              </div>
+            `);
+          }
+          continue;
+        }
+        const { key, parentKey, label, desc } = item;
         const parentOff = Boolean(parentKey && !prefs[parentKey]);
         const rowCls = [
           "drawer-row",
@@ -3132,7 +3799,7 @@
         ]
           .filter(Boolean)
           .join(" ");
-        return `
+        rows.push(`
           <div class="${rowCls}">
             <div class="drawer-row-text">
               <span class="drawer-row-label">${escapeHtml(label)}</span>
@@ -3151,8 +3818,8 @@
               <span class="r-switch-track"><span class="r-switch-thumb"></span></span>
             </button>
           </div>
-        `;
-      }).join("");
+        `);
+      }
 
       return `
         <div class="drawer">
@@ -3163,7 +3830,7 @@
               <button type="button" class="link-btn" data-action="close-drawer">Done</button>
             </div>
           </div>
-          ${rows}
+          ${rows.join("")}
         </div>
       `;
     }
@@ -3749,26 +4416,32 @@
 
     _renderHistoryGraph(model) {
       const range = this._historyRange || "24h";
-      const cacheKey = `${this._entityId}:${range}`;
+      const cacheKey = this._historyCacheKey(model, range);
       const data = this._historyData || this._historyCache[cacheKey]?.data || null;
+      const showHvac = model.prefs.history_show_hvac_runtime !== false;
+      const showMoisture = model.prefs.history_show_moisture_runtime !== false;
 
       let subText = `${range} temp, runtime & air quality`;
       let collapsedChip = "";
       if (data) {
-        const parts = this._historyExpanded
-          ? [`HVAC ${formatDurationShort(data.hvac.totalHvacMs)}`]
-          : [`${data.range}`, `HVAC ${formatDurationShort(data.hvac.totalHvacMs)}`];
-        if (data.hvac.totalHvacMs < 5000 && data.hvac.totalFanMs >= 5000) {
-          parts.push(`Fan ${formatDurationShort(data.hvac.totalFanMs)}`);
+        const parts = [];
+        if (!this._historyExpanded) parts.push(`${data.range}`);
+        if (showHvac) {
+          parts.push(`HVAC ${formatDurationShort(data.hvac.totalHvacMs)}`);
+          if (data.hvac.totalHvacMs < 5000 && data.hvac.totalFanMs >= 5000) {
+            parts.push(`Fan ${formatDurationShort(data.hvac.totalFanMs)}`);
+          }
         }
-        if (data.humid && data.humid.totalMs >= 5000) {
-          parts.push(`Hum ${formatDurationShort(data.humid.totalMs)}`);
+        if (showMoisture) {
+          if (data.humid && data.humid.totalMs >= 5000) {
+            parts.push(`Hum ${formatDurationShort(data.humid.totalMs)}`);
+          }
+          if (data.dehum && data.dehum.totalMs >= 5000) {
+            parts.push(`Dehum ${formatDurationShort(data.dehum.totalMs)}`);
+          }
         }
-        if (data.dehum && data.dehum.totalMs >= 5000) {
-          parts.push(`Dehum ${formatDurationShort(data.dehum.totalMs)}`);
-        }
-        subText = parts.join(" · ");
-        if (!this._historyExpanded && data.hvac.totalHvacMs >= 5000) {
+        subText = parts.length > 0 ? parts.join(" · ") : `${data.range} climate telemetry`;
+        if (!this._historyExpanded && showHvac && data.hvac.totalHvacMs >= 5000) {
           collapsedChip = `<span class="chip tnums">${escapeHtml(formatDurationShort(data.hvac.totalHvacMs))} HVAC</span>`;
         }
       }
@@ -3817,8 +4490,14 @@
           ? `<div class="hist-progress"><div class="hist-progress-bar"></div></div>`
           : "";
 
+        const anyElementEnabled = SECTION_META.some(
+          (m) => m.group === "history_elements" && model.prefs[m.key] !== false
+        );
+
         let innerHtml = "";
-        if (this._historyError && !data) {
+        if (!anyElementEnabled) {
+          innerHtml = `<div class="hist-empty">All telemetry elements are hidden in Customize</div>`;
+        } else if (this._historyError && !data) {
           innerHtml = `<div class="hist-empty">${escapeHtml(this._historyError)}</div>`;
         } else if (!data && this._historyLoading) {
           innerHtml = `<div class="hist-empty">Loading ${escapeHtml(range)} history…</div>`;
@@ -3826,19 +4505,24 @@
           innerHtml = `<div class="hist-empty">No recorded history for this window</div>`;
         } else {
           const tempHumHtml = this._renderTempHumPanel(data, model);
-          const lanesHtml = this._renderRuntimeLanes(data);
+          const lanesHtml = this._renderRuntimeLanes(data, model);
           const iaqHtml = this._renderAirQualityPanel(data, model);
-          innerHtml = `
-            <div class="hist-scrub-bar tnums" data-scrubbing="false">
-              <span class="hist-scrub-time">Last ${escapeHtml(data.range)}</span>
-              <span class="hist-scrub-vals">${this._buildIdleScrubSummary(data, model)}</span>
-            </div>
-            <div class="hist-scrub-zone">
-              ${tempHumHtml}
-              ${lanesHtml}
-              ${iaqHtml}
-            </div>
-          `;
+          if (!tempHumHtml && !lanesHtml && !iaqHtml) {
+            innerHtml = `<div class="hist-empty">No recorded history for the selected elements</div>`;
+          } else {
+            innerHtml = `
+              <div class="hist-scrub-bar tnums" data-scrubbing="false">
+                <span class="hist-scrub-time">Last ${escapeHtml(data.range)}</span>
+                <span class="hist-scrub-vals">${this._buildIdleScrubSummary(data, model)}</span>
+              </div>
+              <div class="hist-scrub-zone">
+                ${tempHumHtml}
+                ${lanesHtml}
+                ${iaqHtml}
+                ${this._renderHistoryXAxis(data)}
+              </div>
+            `;
+          }
         }
 
         bodyHtml = `
@@ -3875,24 +4559,62 @@
       `;
     }
 
+    _renderHistoryXAxis(data) {
+      const span = data.endMs - data.startMs;
+      const ticks = [0, 0.25, 0.5, 0.75, 1]
+        .map((frac, i) => `<span>${escapeHtml(formatTickLabel(data.startMs + frac * span, data.range, i === 4))}</span>`)
+        .join("");
+      return `<div class="hist-xaxis tnums">${ticks}</div>`;
+    }
+
     _renderTempHumPanel(data, model) {
-      const hasTemp = data.temp.values.some((v) => v !== null);
-      const hasHum = data.hum.values.some((v) => v !== null);
+      const prefs = model.prefs || {};
+      const showInTemp = prefs.history_show_indoor_temp !== false;
+      const showOutTemp = prefs.history_show_outdoor_temp !== false;
+      const showSetpoints = prefs.history_show_setpoints !== false;
+      const showInHum = prefs.history_show_indoor_humidity !== false;
+      const showOutHum = prefs.history_show_outdoor_humidity !== false;
+
+      const hasInTemp = showInTemp && Boolean(data.temp?.values?.some((v) => v !== null));
+      const hasOutTemp = showOutTemp && Boolean(data.outdoorTemp?.values?.some((v) => v !== null));
+      const hasTemp = hasInTemp || hasOutTemp;
+      const hasInHum = showInHum && Boolean(data.hum?.values?.some((v) => v !== null));
+      const hasOutHum = showOutHum && Boolean(data.outdoorHum?.values?.some((v) => v !== null));
+      const hasHum = hasInHum || hasOutHum;
       if (!hasTemp && !hasHum) return "";
 
       const W = CHART_WIDTH;
-      const H = TEMP_CHART_HEIGHT;
       const padT = 13;
       const padB = 14;
 
-      // Left axis: Indoor Temp (include setpoints only when within 4° of indoor min/max)
-      let tLow = data.temp.min ?? 65;
-      let tHigh = data.temp.max ?? 75;
-      for (const spArr of [data.heatSetpoint, data.coolSetpoint]) {
-        for (const v of spArr) {
-          if (v !== null && v >= tLow - 4 && v <= tHigh + 4) {
-            if (v < tLow) tLow = v;
-            if (v > tHigh) tHigh = v;
+      // Left axis: shared across enabled temperature series; setpoints evaluate against indoor bounds
+      let tLow = 65;
+      let tHigh = 75;
+      if (hasTemp) {
+        const tLows = [];
+        const tHighs = [];
+        if (hasInTemp && data.temp.min !== null && data.temp.max !== null) {
+          tLows.push(data.temp.min);
+          tHighs.push(data.temp.max);
+        }
+        if (hasOutTemp && data.outdoorTemp.min !== null && data.outdoorTemp.max !== null) {
+          tLows.push(data.outdoorTemp.min);
+          tHighs.push(data.outdoorTemp.max);
+        }
+        if (tLows.length > 0) {
+          tLow = Math.min(...tLows);
+          tHigh = Math.max(...tHighs);
+        }
+        if (showSetpoints && hasInTemp) {
+          const inLow = data.temp.min ?? tLow;
+          const inHigh = data.temp.max ?? tHigh;
+          for (const spArr of [data.heatSetpoint, data.coolSetpoint]) {
+            for (const v of spArr) {
+              if (v !== null && v >= inLow - 4 && v <= inHigh + 4) {
+                if (v < tLow) tLow = v;
+                if (v > tHigh) tHigh = v;
+              }
+            }
           }
         }
       }
@@ -3905,46 +4627,99 @@
         tMax = Math.ceil(mid + 2);
       }
 
-      // Right axis: Indoor Humidity
-      let hMin = hasHum ? Math.max(0, Math.floor(data.hum.min - 3)) : 20;
-      let hMax = hasHum ? Math.min(100, Math.ceil(data.hum.max + 3)) : 70;
-      if (hMax - hMin < 10) {
-        hMax = Math.min(100, hMax + Math.ceil((10 - (hMax - hMin)) / 2));
-        hMin = Math.max(0, hMax - 10);
+      const wideTempSpan = hasTemp && tMax - tMin > 22;
+      const H = wideTempSpan ? 136 : TEMP_CHART_HEIGHT;
+
+      // Right axis: shared across enabled humidity series (0-100% bounded)
+      let hMin = 20;
+      let hMax = 70;
+      if (hasHum) {
+        const hLows = [];
+        const hHighs = [];
+        if (hasInHum && data.hum.min !== null && data.hum.max !== null) {
+          hLows.push(data.hum.min);
+          hHighs.push(data.hum.max);
+        }
+        if (hasOutHum && data.outdoorHum.min !== null && data.outdoorHum.max !== null) {
+          hLows.push(data.outdoorHum.min);
+          hHighs.push(data.outdoorHum.max);
+        }
+        const hLow = hLows.length > 0 ? Math.min(...hLows) : 20;
+        const hHigh = hHighs.length > 0 ? Math.max(...hHighs) : 70;
+        hMin = Math.max(0, Math.floor(hLow - 3));
+        hMax = Math.min(100, Math.ceil(hHigh + 3));
+        if (hMax - hMin < 10) {
+          hMax = Math.min(100, hMax + Math.ceil((10 - (hMax - hMin)) / 2));
+          hMin = Math.max(0, hMax - 10);
+        }
       }
 
-      const tempCurve = hasTemp
+      const emptyCurve = { linePath: "", areaPath: "", dots: [] };
+      const tempCurve = hasInTemp
         ? buildMonotoneCurve(data.temp.values, tMin, tMax, W, H, padT, padB)
-        : { linePath: "", areaPath: "", dots: [] };
-      const humCurve = hasHum
+        : emptyCurve;
+      const outTempCurve = hasOutTemp
+        ? buildMonotoneCurve(data.outdoorTemp.values, tMin, tMax, W, H, padT, padB)
+        : emptyCurve;
+      const humCurve = hasInHum
         ? buildMonotoneCurve(data.hum.values, hMin, hMax, W, H, padT, padB)
-        : { linePath: "", areaPath: "", dots: [] };
+        : emptyCurve;
+      const outHumCurve = hasOutHum
+        ? buildMonotoneCurve(data.outdoorHum.values, hMin, hMax, W, H, padT, padB)
+        : emptyCurve;
 
-      const heatSpPath = hasTemp
-        ? buildStepPath(data.heatSetpoint, tMin, tMax, W, H, padT, padB)
-        : "";
-      const coolSpPath = hasTemp
-        ? buildStepPath(data.coolSetpoint, tMin, tMax, W, H, padT, padB)
-        : "";
+      const heatSpPath =
+        showSetpoints && hasInTemp
+          ? buildStepPath(data.heatSetpoint, tMin, tMax, W, H, padT, padB)
+          : "";
+      const coolSpPath =
+        showSetpoints && hasInTemp
+          ? buildStepPath(data.coolSetpoint, tMin, tMax, W, H, padT, padB)
+          : "";
 
-      const legendLeft = hasTemp
-        ? `
+      const tempItems = [];
+      if (hasInTemp) {
+        tempItems.push(`
           <span class="hist-legend-item tnums">
-            <span class="hist-dot" style="background:#ff9800"></span>
+            ${renderLegendSwatch("#ff9800")}
+            ${hasOutTemp ? `<span class="hist-series-lbl">In</span>` : ""}
             <span class="hist-val-main">${escapeHtml(formatChartTemp(data.temp.current, model.tempUnit))}</span>
             <span class="hist-val-sub">${escapeHtml(formatChartTemp(data.temp.min, "°"))}–${escapeHtml(formatChartTemp(data.temp.max, "°"))}</span>
           </span>
-        `
-        : "";
-      const legendRight = hasHum
-        ? `
+        `);
+      }
+      if (hasOutTemp) {
+        tempItems.push(`
           <span class="hist-legend-item tnums">
-            <span class="hist-dot" style="background:#00bcd4"></span>
+            ${renderLegendSwatch("#5cb860", "4.5 2.5")}
+            <span class="hist-series-lbl">Out</span>
+            <span class="hist-val-main">${escapeHtml(formatChartTemp(data.outdoorTemp.current, model.tempUnit))}</span>
+            <span class="hist-val-sub">${escapeHtml(formatChartTemp(data.outdoorTemp.min, "°"))}–${escapeHtml(formatChartTemp(data.outdoorTemp.max, "°"))}</span>
+          </span>
+        `);
+      }
+
+      const humItems = [];
+      if (hasInHum) {
+        humItems.push(`
+          <span class="hist-legend-item tnums">
+            ${renderLegendSwatch("#00bcd4", "3 2")}
+            ${hasOutHum ? `<span class="hist-series-lbl">In</span>` : ""}
             <span class="hist-val-main">${Math.round(data.hum.current)}%</span>
             <span class="hist-val-sub">${Math.round(data.hum.min)}–${Math.round(data.hum.max)}%</span>
           </span>
-        `
-        : "";
+        `);
+      }
+      if (hasOutHum) {
+        humItems.push(`
+          <span class="hist-legend-item tnums">
+            ${renderLegendSwatch("#7986cb", "1.2 2.4")}
+            <span class="hist-series-lbl">Out</span>
+            <span class="hist-val-main">${Math.round(data.outdoorHum.current)}%</span>
+            <span class="hist-val-sub">${Math.round(data.outdoorHum.min)}–${Math.round(data.outdoorHum.max)}%</span>
+          </span>
+        `);
+      }
 
       const svgParts = [
         `<defs>
@@ -3952,9 +4727,17 @@
             <stop offset="0%" stop-color="#ff9800" stop-opacity="0.18"/>
             <stop offset="100%" stop-color="#ff9800" stop-opacity="0"/>
           </linearGradient>
+          <linearGradient id="resideo-out-temp-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#5cb860" stop-opacity="0.10"/>
+            <stop offset="100%" stop-color="#5cb860" stop-opacity="0"/>
+          </linearGradient>
           <linearGradient id="resideo-hum-grad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#00bcd4" stop-opacity="0.08"/>
             <stop offset="100%" stop-color="#00bcd4" stop-opacity="0"/>
+          </linearGradient>
+          <linearGradient id="resideo-out-hum-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#7986cb" stop-opacity="0.06"/>
+            <stop offset="100%" stop-color="#7986cb" stop-opacity="0"/>
           </linearGradient>
         </defs>`,
         `<line x1="0" y1="${(H * 0.333).toFixed(1)}" x2="${W}" y2="${(H * 0.333).toFixed(1)}" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="3 3" stroke-width="1" vector-effect="non-scaling-stroke"/>`,
@@ -3971,12 +4754,28 @@
           `<path d="${coolSpPath}" fill="none" stroke="#2b9af9" stroke-width="1" stroke-dasharray="2 3" stroke-opacity="0.38" vector-effect="non-scaling-stroke"/>`
         );
       }
+      if (!hasInHum && outHumCurve.areaPath) {
+        svgParts.push(`<path d="${outHumCurve.areaPath}" fill="url(#resideo-out-hum-grad)"/>`);
+      }
+      if (outHumCurve.linePath) {
+        svgParts.push(
+          `<path d="${outHumCurve.linePath}" fill="none" stroke="#7986cb" stroke-width="${hasInHum ? "1.6" : "1.8"}" stroke-opacity="0.88" stroke-dasharray="1.5 3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`
+        );
+      }
       if (humCurve.areaPath) {
         svgParts.push(`<path d="${humCurve.areaPath}" fill="url(#resideo-hum-grad)"/>`);
       }
       if (humCurve.linePath) {
         svgParts.push(
           `<path d="${humCurve.linePath}" fill="none" stroke="#00bcd4" stroke-width="1.6" stroke-dasharray="4 3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`
+        );
+      }
+      if (!hasInTemp && outTempCurve.areaPath) {
+        svgParts.push(`<path d="${outTempCurve.areaPath}" fill="url(#resideo-out-temp-grad)"/>`);
+      }
+      if (outTempCurve.linePath) {
+        svgParts.push(
+          `<path d="${outTempCurve.linePath}" fill="none" stroke="#5cb860" stroke-width="${hasInTemp ? "1.5" : "1.8"}" stroke-opacity="0.9" stroke-dasharray="6 3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`
         );
       }
       if (tempCurve.areaPath) {
@@ -3987,8 +4786,14 @@
           `<path d="${tempCurve.linePath}" fill="none" stroke="#ff9800" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`
         );
       }
+      for (const dot of outHumCurve.dots) {
+        svgParts.push(`<circle cx="${dot.x.toFixed(1)}" cy="${dot.y.toFixed(1)}" r="2.0" fill="#7986cb"/>`);
+      }
       for (const dot of humCurve.dots) {
         svgParts.push(`<circle cx="${dot.x.toFixed(1)}" cy="${dot.y.toFixed(1)}" r="2.2" fill="#00bcd4"/>`);
+      }
+      for (const dot of outTempCurve.dots) {
+        svgParts.push(`<circle cx="${dot.x.toFixed(1)}" cy="${dot.y.toFixed(1)}" r="2.0" fill="#5cb860"/>`);
       }
       for (const dot of tempCurve.dots) {
         svgParts.push(`<circle cx="${dot.x.toFixed(1)}" cy="${dot.y.toFixed(1)}" r="2.5" fill="#ff9800"/>`);
@@ -3996,11 +4801,11 @@
 
       return `
         <div class="hist-panel">
-          <div class="hist-legend">
-            ${legendLeft}
-            ${legendRight}
+          <div class="hist-legend-grid">
+            <div class="hist-legend-col">${tempItems.join("")}</div>
+            <div class="hist-legend-col right">${humItems.join("")}</div>
           </div>
-          <div class="hist-plot temp">
+          <div class="hist-plot temp${wideTempSpan ? " wide-span" : ""}">
             <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
               ${svgParts.join("")}
             </svg>
@@ -4012,39 +4817,45 @@
       `;
     }
 
-    _renderRuntimeLanes(data) {
+    _renderRuntimeLanes(data, model) {
+      const prefs = model?.prefs || {};
+      const showHvac = prefs.history_show_hvac_runtime !== false;
+      const showMoisture = prefs.history_show_moisture_runtime !== false;
+      if (!showHvac && !showMoisture) return "";
+
       const W = CHART_WIDTH;
       const hvac = data.hvac;
+      const lanes = [];
 
-      const stagePills = HVAC_STAGE_ORDER.filter(
-        (key) => (hvac.stageDurations[key] || 0) >= 5000
-      ).map((key) => {
-        const meta = HVAC_MODE_META[key];
-        return `
-          <span class="hist-stage-item tnums">
-            <span class="hist-dot" style="background:${meta.color}"></span>
-            <span>${escapeHtml(meta.shortLabel)} ${escapeHtml(formatDurationShort(hvac.stageDurations[key]))}</span>
-          </span>
-        `;
-      });
+      if (showHvac) {
+        const stagePills = HVAC_STAGE_ORDER.filter(
+          (key) => (hvac.stageDurations[key] || 0) >= 5000
+        ).map((key) => {
+          const meta = HVAC_MODE_META[key];
+          return `
+            <span class="hist-stage-item tnums">
+              <span class="hist-dot" style="background:${meta.color}"></span>
+              <span>${escapeHtml(meta.shortLabel)} ${escapeHtml(formatDurationShort(hvac.stageDurations[key]))}</span>
+            </span>
+          `;
+        });
 
-      const hvacRects = hvac.blocks
-        .map((blk) => {
-          const meta = HVAC_MODE_META[blk.mode];
-          if (!meta) return "";
-          const x = Math.max(0, (blk.xPct / 100) * W);
-          const rawW = Math.max(1.1, (blk.wPct / 100) * W);
-          const w = Math.min(W - x, rawW);
-          if (w <= 0) return "";
-          if (blk.mode === "fan") {
-            return `<rect x="${x.toFixed(2)}" y="3" width="${w.toFixed(2)}" height="8" rx="1.5" fill="${meta.color}" opacity="0.68"/>`;
-          }
-          return `<rect x="${x.toFixed(2)}" y="0" width="${w.toFixed(2)}" height="14" rx="1.5" fill="${meta.color}"/>`;
-        })
-        .join("");
+        const hvacRects = hvac.blocks
+          .map((blk) => {
+            const meta = HVAC_MODE_META[blk.mode];
+            if (!meta) return "";
+            const x = Math.max(0, (blk.xPct / 100) * W);
+            const rawW = Math.max(1.1, (blk.wPct / 100) * W);
+            const w = Math.min(W - x, rawW);
+            if (w <= 0) return "";
+            if (blk.mode === "fan") {
+              return `<rect x="${x.toFixed(2)}" y="3" width="${w.toFixed(2)}" height="8" rx="1.5" fill="${meta.color}" opacity="0.68"/>`;
+            }
+            return `<rect x="${x.toFixed(2)}" y="0" width="${w.toFixed(2)}" height="14" rx="1.5" fill="${meta.color}"/>`;
+          })
+          .join("");
 
-      const lanes = [
-        `
+        lanes.push(`
           <div class="hist-lane">
             <div class="hist-lane-hdr">
               <span class="hist-lane-title">
@@ -4058,8 +4869,8 @@
               <div class="hist-crosshair"></div>
             </div>
           </div>
-        `,
-      ];
+        `);
+      }
 
       const renderMoistureLane = (label, laneData, color, cls) => {
         if (!laneData) return "";
@@ -4089,25 +4900,26 @@
         `;
       };
 
-      lanes.push(renderMoistureLane("Humidifier", data.humid, "#00bcd4", "hum"));
-      lanes.push(renderMoistureLane("Dehumidifier", data.dehum, "#7e57c2", "dehum"));
+      if (showMoisture) {
+        lanes.push(renderMoistureLane("Humidifier", data.humid, "#00bcd4", "hum"));
+        lanes.push(renderMoistureLane("Dehumidifier", data.dehum, "#7e57c2", "dehum"));
+      }
 
-      const span = data.endMs - data.startMs;
-      const ticks = [0, 0.25, 0.5, 0.75, 1]
-        .map((frac, i) => `<span>${escapeHtml(formatTickLabel(data.startMs + frac * span, data.range, i === 4))}</span>`)
-        .join("");
-
+      const visibleLanes = lanes.filter(Boolean);
+      if (visibleLanes.length === 0) return "";
       return `
         <div class="hist-lanes">
-          ${lanes.filter(Boolean).join("")}
-          <div class="hist-xaxis tnums">${ticks}</div>
+          ${visibleLanes.join("")}
         </div>
       `;
     }
 
     _renderAirQualityPanel(data, model) {
-      const hasCo2 = Boolean(data.co2 && data.co2.values.some((v) => v !== null));
-      const hasVoc = Boolean(data.voc && data.voc.values.some((v) => v !== null));
+      const prefs = model?.prefs || {};
+      const showCo2 = prefs.history_show_co2 !== false;
+      const showVoc = prefs.history_show_voc !== false;
+      const hasCo2 = showCo2 && Boolean(data.co2 && data.co2.values.some((v) => v !== null));
+      const hasVoc = showVoc && Boolean(data.voc && data.voc.values.some((v) => v !== null));
       if (!hasCo2 && !hasVoc) return "";
 
       const W = CHART_WIDTH;
@@ -4631,7 +5443,22 @@
         })
         .join("");
 
-      const toggleRows = SECTION_META.map(({ key, parentKey, label, desc }) => {
+      const toggleRows = [];
+      let renderedElementsPanel = false;
+      for (const item of SECTION_META) {
+        if (item.group === "history_elements") {
+          if (!renderedElementsPanel) {
+            renderedElementsPanel = true;
+            const parentOff = Boolean(item.parentKey && !this._config[item.parentKey]);
+            toggleRows.push(`
+              <div class="row-sub drawer-subpanel${parentOff ? " disabled" : ""}">
+                ${renderTelemetryChipsHtml(this._config, "editor", parentOff)}
+              </div>
+            `);
+          }
+          continue;
+        }
+        const { key, parentKey, label, desc } = item;
         const parentOff = Boolean(parentKey && !this._config[parentKey]);
         const rowCls = [
           "row",
@@ -4640,7 +5467,7 @@
         ]
           .filter(Boolean)
           .join(" ");
-        return `
+        toggleRows.push(`
           <div class="${rowCls}">
             <div>
               <div class="lbl">${escapeHtml(label)}</div>
@@ -4658,8 +5485,8 @@
               <span class="r-switch-track"><span class="r-switch-thumb"></span></span>
             </button>
           </div>
-        `;
-      }).join("");
+        `);
+      }
 
       this.shadowRoot.innerHTML = `
         <style>
@@ -4742,6 +5569,7 @@
           .r-switch[aria-checked="true"] .r-switch-thumb {
             transform: translateX(18px);
           }
+          ${CHIP_TOGGLE_STYLES}
         </style>
         <div class="editor">
           <div class="field">
@@ -4755,7 +5583,7 @@
             <input id="resideo-title" name="title" type="text" value="${escapeHtml(this._config.title || "")}" placeholder="Leave blank for device name" />
           </div>
           <div class="section-title">Visible Card Sections</div>
-          ${toggleRows}
+          ${toggleRows.join("")}
         </div>
       `;
     }

@@ -241,6 +241,8 @@ async def test_extra_state_attributes_and_related_entities(
     assert attrs["integration"] == "resideo"
     assert attrs["running_mode"] == "Cooling"
     assert attrs["hvac_status_summary"] == "Cooling · Stage 1/2 (68%) · Backup Heat Inactive"
+    assert attrs["outdoor_temperature"] == 82.0
+    assert attrs["outdoor_humidity"] == 67
     assert attrs["current_stage"] == 1
     assert attrs["heating_stages"] == 3
     assert attrs["cooling_stages"] == 2
@@ -295,6 +297,8 @@ async def test_extra_state_attributes_and_related_entities(
     related = attrs["related_entities"]
     assert related["indoor_temperature"] == eid(hass, "sensor", f"{MAC}_indoor_temperature")
     assert related["indoor_humidity"] == eid(hass, "sensor", f"{MAC}_indoor_humidity")
+    assert related["outdoor_temperature"] == eid(hass, "sensor", f"{MAC}_outdoor_temperature")
+    assert related["outdoor_humidity"] == eid(hass, "sensor", f"{MAC}_outdoor_humidity")
     assert related["heat_setpoint"] == eid(hass, "sensor", f"{MAC}_heat_setpoint")
     assert related["cool_setpoint"] == eid(hass, "sensor", f"{MAC}_cool_setpoint")
     assert related["air_quality"] == eid(hass, "sensor", f"{MAC}_air_quality")
@@ -333,3 +337,13 @@ async def test_extra_state_attributes_and_related_entities(
         hass, "sensor", f"{MAC}_air_filter_remaining"
     )
     assert related["fault"] == eid(hass, "binary_sensor", f"{MAC}_fault")
+
+
+async def test_climate_outdoor_temperature_attribute_respects_account_country(
+    hass: HomeAssistant, mock_config_entry, mock_api, accounts_data, device_shadow
+) -> None:
+    accounts_data["data"]["countryCode"] = "CA"
+    device_shadow["Reported"]["DisplayedOutdoorTemperature"] = 15.0
+    await setup_integration(hass, mock_config_entry, mock_api)
+    climate_id = eid(hass, "climate", f"{MAC}_climate")
+    assert hass.states.get(climate_id).attributes["outdoor_temperature"] == 59.0

@@ -29,7 +29,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util.unit_conversion import TemperatureConverter
 
+from .aioresideo import outdoor_temperature_unit
 from .aioresideo.const import (
     FAN_AUTO as RES_FAN_AUTO,
 )
@@ -120,6 +122,8 @@ _RELATED_ENTITIES: tuple[tuple[str, str], ...] = (
     ("sensor", "indoor_temperature"),
     ("sensor", "thermostat_temperature_actual"),
     ("sensor", "indoor_humidity"),
+    ("sensor", "outdoor_temperature"),
+    ("sensor", "outdoor_humidity"),
     ("sensor", "heat_setpoint"),
     ("sensor", "cool_setpoint"),
     ("sensor", "air_quality"),
@@ -250,10 +254,30 @@ class ResideoClimate(OptimisticWriteMixin, ResideoEntity, ClimateEntity):
                     }
                 )
 
+        outdoor_temp = device.outdoor_temperature
+        if outdoor_temp is not None:
+            native_out_unit = (
+                UnitOfTemperature.CELSIUS
+                if outdoor_temperature_unit(self.coordinator.country_code) == "C"
+                else UnitOfTemperature.FAHRENHEIT
+            )
+            target_unit = (
+                self.hass.config.units.temperature_unit
+                if self.hass is not None
+                else UnitOfTemperature.FAHRENHEIT
+            )
+            if native_out_unit != target_unit:
+                outdoor_temp = round(
+                    TemperatureConverter.convert(outdoor_temp, native_out_unit, target_unit),
+                    1,
+                )
+
         return {
             "integration": DOMAIN,
             "hvac_status_summary": format_hvac_status_summary(data),
             "running_mode": running_mode(data),
+            "outdoor_temperature": outdoor_temp,
+            "outdoor_humidity": device.outdoor_humidity,
             "current_stage": device.current_stage or 0,
             "heating_stages": config.heating_stages if config else None,
             "cooling_stages": config.cooling_stages if config else None,
