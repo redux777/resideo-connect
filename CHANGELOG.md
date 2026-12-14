@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.7.2] - 2026-12-14
+
+### Fixed
+- **Clean Up Priority Rooms Store on Integration Removal (`__init__.py`, `coordinator.py`)**:
+  - Extracted a shared `priority_rooms_store(hass, entry_id)` helper and updated `async_remove_entry` to call `await priority_rooms_store(hass, entry.entry_id).async_remove()` so `.storage` does not retain orphaned priority room selection files after removing the integration.
+
 ## [v0.7.1] - 2026-12-14
 
 ### Fixed
