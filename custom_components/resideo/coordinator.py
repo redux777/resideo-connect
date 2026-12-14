@@ -71,6 +71,17 @@ RESYNC_DEBOUNCE = 3.0
 PRIORITY_STORE_VERSION = 1
 
 
+def priority_rooms_store(
+    hass: HomeAssistant, entry_id: str
+) -> Store[dict[str, list[int]]]:
+    """Return the persistent Store for a config entry's last PickARoom selections."""
+    return Store(
+        hass,
+        PRIORITY_STORE_VERSION,
+        f"{DOMAIN}.{entry_id}.priority_rooms",
+    )
+
+
 @dataclass
 class ResideoDeviceData:
     """Everything the coordinator holds for one thermostat."""
@@ -135,10 +146,8 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
         # Persist the last non-empty SelectedRooms per thermostat so PickARoom -> FollowMe ->
         # PickARoom restores the user's room selection even after FollowMe clears SelectedRooms
         # and across Home Assistant restarts.
-        self._priority_store: Store[dict[str, list[int]]] = Store(
-            hass,
-            PRIORITY_STORE_VERSION,
-            f"{DOMAIN}.{config_entry.entry_id}.priority_rooms",
+        self._priority_store: Store[dict[str, list[int]]] = priority_rooms_store(
+            hass, config_entry.entry_id
         )
         self._last_selected_rooms: dict[str, list[int]] = {}
 

@@ -11,12 +11,14 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.resideo import async_remove_config_entry_device
+from custom_components.resideo.aioresideo import ResideoPriority
 from custom_components.resideo.aioresideo.exceptions import (
     ResideoAuthError,
     ResideoConnectionError,
     ResideoUnavailableError,
 )
 from custom_components.resideo.const import CLOUD_UNAVAILABLE_ISSUE, DOMAIN
+from custom_components.resideo.coordinator import priority_rooms_store
 
 from .conftest import MAC, FakeStream, eid, setup_integration
 
@@ -349,3 +351,24 @@ async def test_token_rotation_persisted(
         await hass.async_block_till_done()
 
     assert mock_config_entry.data["refresh_token"] == "rotated"
+
+
+async def test_remove_entry_cleans_up_priority_rooms_store(
+    hass: HomeAssistant, mock_config_entry, mock_api
+) -> None:
+    """Removing a config entry deletes its persisted priority_rooms Store."""
+    mock_api.async_get_priority.side_effect = lambda mac: ResideoPriority(
+        {
+            "PriorityStatus": "PermanentHold",
+            "Priority": {"PriorityType": "PickARoom", "SelectedRooms": [0, 1]},
+        }
+    )
+    await setup_integration(hass, mock_config_entry, mock_api)
+
+    store = priority_rooms_store(hass, mock_config_entry.entry_id)
+    assert await store.async_load() == {MAC: [0, 1]}
+
+    await hass.config_entries.async_remove(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert await store.async_load() is None

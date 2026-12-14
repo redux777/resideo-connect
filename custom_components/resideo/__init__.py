@@ -23,7 +23,11 @@ from .aioresideo.exceptions import (
 from .availability import async_clear_unavailable
 from .capture import ResideoCapture
 from .const import CONF_REFRESH_TOKEN, DOMAIN, PLATFORMS
-from .coordinator import ResideoConfigEntry, ResideoDataUpdateCoordinator
+from .coordinator import (
+    ResideoConfigEntry,
+    ResideoDataUpdateCoordinator,
+    priority_rooms_store,
+)
 from .entity import thermostat_device_info
 from .frontend import async_register_frontend
 
@@ -105,8 +109,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ResideoConfigEntry) -> 
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ResideoConfigEntry) -> None:
-    """Take the repair card down with the entry that raised it."""
+    """Take the repair card and persisted priority room store down with the entry."""
     async_clear_unavailable(hass, entry)
+    await priority_rooms_store(hass, entry.entry_id).async_remove()
 
 
 async def async_remove_config_entry_device(
