@@ -10,8 +10,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+from homeassistant.const import CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.selector import TextSelector, TextSelectorType
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.resideo.aioresideo.const import REDIRECT_URI
@@ -23,6 +25,8 @@ from custom_components.resideo.config_flow import (
     _AUTH_ERROR_KEYS,
     FAILURE_MENUS,
     MIGRATION_GUIDE_URL,
+    STEP_LOGIN_SCHEMA,
+    STEP_MANUAL_SCHEMA,
     ResideoConfigFlow,
 )
 from custom_components.resideo.const import (
@@ -494,3 +498,24 @@ async def test_reauth_adopts_unique_id_on_legacy_entry(hass: HomeAssistant) -> N
     assert result["reason"] == "reauth_successful"
     assert legacy.unique_id == SUB
     assert legacy.data[CONF_REFRESH_TOKEN] == "new-refresh"
+
+
+async def test_secret_fields_use_password_selector(hass: HomeAssistant) -> None:
+    """Password and refresh token fields must render with masked password inputs."""
+    login_result = await _start_login_flow(hass)
+    password_validator = login_result["data_schema"].schema[CONF_PASSWORD]
+    assert isinstance(password_validator, TextSelector)
+    assert password_validator.config["type"] == TextSelectorType.PASSWORD
+
+    manual_init = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": "user"}
+    )
+    manual_result = await hass.config_entries.flow.async_configure(
+        manual_init["flow_id"], {"next_step_id": "manual"}
+    )
+    assert manual_result["type"] is FlowResultType.FORM
+    token_validator = manual_result["data_schema"].schema[CONF_REFRESH_TOKEN]
+    assert isinstance(token_validator, TextSelector)
+    assert token_validator.config["type"] == TextSelectorType.PASSWORD
+    assert isinstance(STEP_LOGIN_SCHEMA.schema[CONF_PASSWORD], TextSelector)
+    assert isinstance(STEP_MANUAL_SCHEMA.schema[CONF_REFRESH_TOKEN], TextSelector)

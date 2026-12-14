@@ -1,5 +1,18 @@
 # Changelog
 
+## [v0.7.1] - 2026-12-14
+
+### Fixed
+- **Masked Secret Inputs in Config Flow (`config_flow.py`)**:
+  - Updated `STEP_LOGIN_SCHEMA` (`CONF_PASSWORD`) and `STEP_MANUAL_SCHEMA` (`CONF_REFRESH_TOKEN`) to use `TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))` so passwords and refresh tokens are not rendered in plain text.
+- **Transient Token Refresh Failures Preserved as Connection Errors (`aioresideo/auth.py`)**:
+  - Updated `ResideoAuth.refresh()` to raise `ResideoAuthError` only for definitive auth rejection statuses (`400`, `401`, `403`), and raise `ResideoConnectionError` for `429`, `5xx`, and other transient server errors so Home Assistant and the SignalR supervisor retry cleanly instead of failing auth.
+- **Persistent Room Priority Selection & Strict Guarding Against Hardcoded Defaults (`coordinator.py`, `aioresideo/client.py`)**:
+  - Persisted each thermostat's last non-empty `SelectedRooms` in Home Assistant `Store` (`resideo.<entry_id>.priority_rooms`) so switching `PickARoom` → `FollowMe` → `PickARoom` restores the user's selected rooms across restarts.
+  - Removed hardcoded `[0]` and `"PermanentHold"` fallbacks in `coordinator.py` (`async_write_priority_type`, `async_write_room_priority`) and `ResideoClient.set_priority()`; priority writes now raise `ResideoError` when `PriorityStatus`, `PriorityType`, or known room selections are unavailable.
+- **Repository Support & Issue Links (`availability.py`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/sign_in.yml`)**:
+  - Updated remaining issue/support links (`LEARN_MORE_URL`, hardware report template link, and sign-in troubleshooting link) to point to [`redux777/resideo-connect`](https://github.com/redux777/resideo-connect).
+
 ## [v0.7.0] - 2026-12-13
 
 ### Added

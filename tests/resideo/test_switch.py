@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from homeassistant.core import HomeAssistant
+from unittest.mock import patch
 
-from .conftest import MAC, eid
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+
+from custom_components.resideo.aioresideo import ResideoPriority
+
+from .conftest import MAC, eid, setup_integration
 
 # The Guest Room remote air sensor in rooms.json.
 ACCESSORY_SWITCH_UID = f"{MAC}_room1_acc1_exclude_motion"
@@ -216,3 +222,90 @@ async def test_fan_mode_select(
     )
     mock_api.async_set_fan.assert_awaited_once_with(MAC, "Circulate")
     assert hass.states.get(fan_sel).state == "Circulate"
+
+
+async def test_select_pick_a_room_raises_when_no_room_selection_known(
+    hass: HomeAssistant, mock_config_entry, mock_api
+) -> None:
+    """Switching to PickARoom must refuse rather than inventing hardcoded room [0]."""
+    mock_api.async_get_priority.side_effect = lambda mac: ResideoPriority(
+        {
+            "PriorityStatus": "PermanentHold",
+            "Priority": {"PriorityType": "FollowMe", "SelectedRooms": []},
+        }
+    )
+    await setup_integration(hass, mock_config_entry, mock_api)
+    mode_sel = eid(hass, "select", f"{MAC}_priority_mode_select")
+
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "select",
+            "select_option",
+            {"entity_id": mode_sel, "option": "PickARoom"},
+            blocking=True,
+        )
+    mock_api.async_set_priority.assert_not_awaited()
+
+
+async def test_select_pick_a_room_restores_persisted_rooms_across_restart(
+    hass: HomeAssistant, mock_config_entry, mock_api
+) -> None:
+    """Remembered PickARoom rooms survive unload/restart while in FollowMe mode."""
+    mock_api.async_get_priority.side_effect = lambda mac: ResideoPriority(
+        {
+            "PriorityStatus": "PermanentHold",
+            "Priority": {"PriorityType": "PickARoom", "SelectedRooms": [0, 1]},
+        }
+    )
+    await setup_integration(hass, mock_config_entry, mock_api)
+
+    assert await hass.config_entries.async_unload(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    # After restart the thermostat reports FollowMe (which clears SelectedRooms).
+    mock_api.async_get_priority.side_effect = lambda mac: ResideoPriority(
+        {
+            "PriorityStatus": "PermanentHold",
+            "Priority": {"PriorityType": "FollowMe", "SelectedRooms": []},
+        }
+    )
+    with patch("custom_components.resideo.Resideo", return_value=mock_api):
+        assert await hass.config_entries.async_setup(mock_config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    mode_sel = eid(hass, "select", f"{MAC}_priority_mode_select")
+    await hass.services.async_call(
+        "select",
+        "select_option",
+        {"entity_id": mode_sel, "option": "PickARoom"},
+        blocking=True,
+    )
+    mock_api.async_set_priority.assert_awaited_once_with(
+        MAC, "PickARoom", [0, 1], status="PermanentHold"
+    )
+
+
+async def test_write_priority_raises_when_priority_status_missing(
+    hass: HomeAssistant, mock_config_entry, mock_api
+) -> None:
+    """Priority writes must fail instead of falling back to hardcoded PermanentHold."""
+    mock_api.async_get_priority.side_effect = lambda mac: ResideoPriority(
+        {"Priority": {"PriorityType": "PickARoom", "SelectedRooms": [0]}}
+    )
+    await setup_integration(hass, mock_config_entry, mock_api)
+
+    mode_sel = eid(hass, "select", f"{MAC}_priority_mode_select")
+    room1_sw = eid(hass, "switch", f"{MAC}_room1_acc1_room_priority")
+
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "select",
+            "select_option",
+            {"entity_id": mode_sel, "option": "FollowMe"},
+            blocking=True,
+        )
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "switch", "turn_on", {"entity_id": room1_sw}, blocking=True
+        )
+    mock_api.async_set_priority.assert_not_awaited()

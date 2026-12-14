@@ -18,7 +18,7 @@ and one script turns that record into a test fixture. The one thing this can't s
 request behind a command no entity sends yet (step 4).
 
 **Have hardware that isn't supported, and don't write code?** Open a
-[Hardware report](https://github.com/sfcodes/ha-resideo/issues/new?template=hardware_report.yml).
+[Hardware report](https://github.com/redux777/resideo-connect/issues/new?template=hardware_report.yml).
 The diagnostics file it asks for is enough for someone else to write and test the support.
 
 ## What the integration records

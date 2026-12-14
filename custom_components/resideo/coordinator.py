@@ -21,6 +21,7 @@ from homeassistant.exceptions import (
     ConfigEntryNotReady,
 )
 from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .aioresideo import (
@@ -66,6 +67,8 @@ STREAM_CONNECT_TIMEOUT = 30
 # into one REST resync, fired this many seconds after the first event (trailing debounce). Also lets
 # a just-written value settle on the cloud before we re-read it.
 RESYNC_DEBOUNCE = 3.0
+
+PRIORITY_STORE_VERSION = 1
 
 
 @dataclass
@@ -129,12 +132,43 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
         # /priority also requires the full body (PriorityStatus, PriorityType, SelectedRooms),
         # while the mode select and per-room priority switches are separate entities.
         self._priority_overrides: dict[str, dict[str, Any]] = {}
-        # Remember the last non-empty SelectedRooms per thermostat so PickARoom -> FollowMe ->
-        # PickARoom restores the user's room selection even after FollowMe clears SelectedRooms.
+        # Persist the last non-empty SelectedRooms per thermostat so PickARoom -> FollowMe ->
+        # PickARoom restores the user's room selection even after FollowMe clears SelectedRooms
+        # and across Home Assistant restarts.
+        self._priority_store: Store[dict[str, list[int]]] = Store(
+            hass,
+            PRIORITY_STORE_VERSION,
+            f"{DOMAIN}.{config_entry.entry_id}.priority_rooms",
+        )
         self._last_selected_rooms: dict[str, list[int]] = {}
+
+    async def _async_load_stored_priority_rooms(self) -> None:
+        """Load persisted per-thermostat PickARoom room selections."""
+        stored = await self._priority_store.async_load()
+        if not isinstance(stored, dict):
+            return
+        for mac, rooms in stored.items():
+            if not isinstance(mac, str) or not isinstance(rooms, list):
+                continue
+            cleaned = sorted(
+                {r for r in rooms if isinstance(r, int) and not isinstance(r, bool)}
+            )
+            if cleaned:
+                self._last_selected_rooms[mac] = cleaned
+
+    async def _async_remember_selected_rooms(self, mac: str, rooms: list[int]) -> None:
+        """Remember and persist non-empty SelectedRooms for a thermostat."""
+        cleaned = sorted(
+            {r for r in rooms if isinstance(r, int) and not isinstance(r, bool)}
+        )
+        if not cleaned or self._last_selected_rooms.get(mac) == cleaned:
+            return
+        self._last_selected_rooms[mac] = cleaned
+        await self._priority_store.async_save(dict(self._last_selected_rooms))
 
     async def _async_setup(self) -> None:
         """One-time discovery from the account graph: thermostats, SignalR targets, country."""
+        await self._async_load_stored_priority_rooms()
         try:
             accounts = await self.api.async_get_accounts()
         except ResideoAuthError as err:
@@ -257,7 +291,7 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
             _LOGGER.debug("No priority for %s (%s)", mac, err)
             priority = ResideoPriority({})
         if priority.selected_rooms:
-            self._last_selected_rooms[mac] = sorted(set(priority.selected_rooms))
+            await self._async_remember_selected_rooms(mac, list(priority.selected_rooms))
         return ResideoDeviceData(
             thermostat=thermostat,
             rooms=rooms,
@@ -380,19 +414,27 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
         ``FollowMe`` rejects ``SelectedRooms`` with HTTP 400, so ``rooms`` is passed as ``None``
         while stashing the last active room selection to restore when returning to ``PickARoom``.
         """
-        ov = self.priority_override(mac)
-        had_prev = "priority_type" in ov
-        prev = ov.get("priority_type")
+        status = priority.priority_status
+        if not status:
+            raise ResideoError(
+                "Thermostat priority status is unavailable; cannot change priority mode"
+            )
         current_selected = sorted(self.effective_selected_rooms(mac, priority))
         if current_selected:
-            self._last_selected_rooms[mac] = current_selected
-        ov["priority_type"] = priority_type
+            await self._async_remember_selected_rooms(mac, current_selected)
         rooms_list: list[int] | None
         if priority_type == PRIORITY_FOLLOW_ME:
             rooms_list = None
         else:
-            rooms_list = current_selected or self._last_selected_rooms.get(mac) or [0]
-        status = priority.priority_status or "PermanentHold"
+            rooms_list = current_selected or self._last_selected_rooms.get(mac)
+            if not rooms_list:
+                raise ResideoError(
+                    "Cannot switch to Pick a Room because no room selection is known for this thermostat"
+                )
+        ov = self.priority_override(mac)
+        had_prev = "priority_type" in ov
+        prev = ov.get("priority_type")
+        ov["priority_type"] = priority_type
         try:
             return await self.api.async_set_priority(
                 mac, priority_type, rooms_list, status=status
@@ -412,7 +454,17 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
         included: bool,
     ) -> dict[str, Any]:
         """Include or exclude one room from SelectedRooms, preserving other rooms."""
+        status = priority.priority_status
+        if not status:
+            raise ResideoError(
+                "Thermostat priority status is unavailable; cannot change room priority"
+            )
         ov = self.priority_override(mac)
+        current_type = ov.get("priority_type") or priority.priority_type
+        if not current_type:
+            raise ResideoError(
+                "Thermostat priority mode is unavailable; cannot change room priority"
+            )
         room_ov: dict[int, bool] = ov.setdefault("rooms", {})
         had_prev = room_id in room_ov
         prev = room_ov.get(room_id)
@@ -428,15 +480,13 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
                 room_ov.pop(room_id, None)
             raise ResideoError("At least one room must remain selected in priority configuration")
         rooms_list = sorted(selected)
-        self._last_selected_rooms[mac] = rooms_list
-        p_type = ov.get("priority_type") or priority.priority_type or PRIORITY_PICK_A_ROOM
+        p_type = current_type
         if p_type == PRIORITY_FOLLOW_ME:
             # Explicit room selection is only valid under PickARoom (FollowMe + SelectedRooms -> 400).
             p_type = PRIORITY_PICK_A_ROOM
             ov["priority_type"] = PRIORITY_PICK_A_ROOM
-        status = priority.priority_status or "PermanentHold"
         try:
-            return await self.api.async_set_priority(
+            result = await self.api.async_set_priority(
                 mac, p_type, rooms_list, status=status
             )
         except Exception:
@@ -449,6 +499,8 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
             else:
                 ov.pop("priority_type", None)
             raise
+        await self._async_remember_selected_rooms(mac, rooms_list)
+        return result
 
     # -- SignalR streaming ----------------------------------------------------
     async def async_start_streams(self) -> None:

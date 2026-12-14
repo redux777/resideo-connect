@@ -31,6 +31,7 @@ from .const import (
     DEFAULT_CHANNEL_ID,
     OCP_APIM_SUBSCRIPTION_KEY,
     PRIORITY_FOLLOW_ME,
+    PRIORITY_PICK_A_ROOM,
     REQUEST_TIMEOUT,
     SETPOINT_PERMANENT_HOLD,
     SIGNALR_NEGOTIATE_URL,
@@ -378,8 +379,14 @@ class ResideoClient:
             "PriorityType": priority_type,
             "Rooms": None,
         }
-        if priority_type != PRIORITY_FOLLOW_ME:
-            current_priority["SelectedRooms"] = rooms if rooms is not None else [0]
+        if priority_type == PRIORITY_PICK_A_ROOM:
+            if not rooms:
+                raise ResideoError(
+                    "PickARoom priority requires at least one selected room ID"
+                )
+            current_priority["SelectedRooms"] = list(rooms)
+        elif priority_type != PRIORITY_FOLLOW_ME and rooms:
+            current_priority["SelectedRooms"] = list(rooms)
         return await self._command(
             mac,
             "priority",

@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The usual causes and their fixes are in the README under [If setup doesn't work](https://github.com/sfcodes/ha-resideo#if-setup-doesnt-work). If none of them fits, these answers are what tells the remaining causes apart.
+        The usual causes and their fixes are in the README under [If setup doesn't work](https://github.com/redux777/resideo-connect#if-setup-doesnt-work). If none of them fits, these answers are what tells the remaining causes apart.
   - type: dropdown
     id: method
     attributes:

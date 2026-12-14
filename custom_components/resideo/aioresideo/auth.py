@@ -53,6 +53,8 @@ ERROR_INVALID_CREDENTIALS = "invalid_credentials"
 
 # Auth0 spells "those credentials were rejected" differently per endpoint and flow.
 _CREDENTIAL_CODES = frozenset({"invalid_user_password", "invalid_grant", "invalid_credentials"})
+# HTTP statuses that mean Auth0 definitively rejected the refresh token (not a transient outage).
+_AUTH_REJECTED_STATUSES = frozenset({400, 401, 403})
 
 
 def _b64url(raw: bytes) -> str:
@@ -418,21 +420,18 @@ class ResideoAuth:
             ) as r:
                 if r.status != 200:
                     text = await r.text()
-                    code, description = _auth0_error(text)
-                    if r.status == 401:
+                    if r.status in _AUTH_REJECTED_STATUSES:
+                        code, description = _auth0_error(text)
                         raise ResideoAuthError(
-                            "Invalid or expired refresh token"
+                            f"Token refresh rejected ({r.status})"
                             f"{f' ({code})' if code else ''}"
-                            f"{f': {description}' if description else ''}",
+                            f": {description or text[:200]}",
                             step="refresh",
                             status=r.status,
                             code=code,
                         )
-                    raise ResideoAuthError(
-                        f"refresh failed {r.status}: {text[:200]}",
-                        step="refresh",
-                        status=r.status,
-                        code=code,
+                    raise ResideoConnectionError(
+                        f"Token refresh failed ({r.status}): {text[:200]}"
                     )
                 return await r.json(content_type=None)
         except (aiohttp.ClientError, TimeoutError) as err:

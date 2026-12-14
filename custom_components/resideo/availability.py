@@ -24,7 +24,7 @@ from .const import CLOUD_UNAVAILABLE_ISSUE, DOMAIN
 
 # Shown as "Learn more" on the repair card. The description can't carry links: hassfest rejects
 # any URL in a translated string (script/hassfest/translations.py, RE_URL).
-LEARN_MORE_URL = "https://github.com/sfcodes/ha-resideo/issues"
+LEARN_MORE_URL = "https://github.com/redux777/resideo-connect/issues"
 
 
 def unavailable_reason(err: ResideoUnavailableError) -> str:

@@ -24,6 +24,7 @@ from custom_components.resideo.aioresideo.exceptions import (
     ResideoApiError,
     ResideoAuthError,
     ResideoConnectionError,
+    ResideoError,
     ResideoUnavailableError,
 )
 
@@ -322,6 +323,16 @@ async def test_set_priority_follow_me_omits_selected_rooms(session) -> None:
         },
         "ChannelId": "ds-notification-service",
     }
+
+
+@pytest.mark.parametrize("rooms", [None, []])
+async def test_set_priority_pick_a_room_requires_rooms(
+    session, rooms: list[int] | None
+) -> None:
+    """PickARoom must refuse empty room lists rather than substituting hardcoded [0]."""
+    client = _fresh_client(session)
+    with pytest.raises(ResideoError):
+        await client.set_priority(MAC, "PickARoom", rooms)
 
 
 async def test_set_humidifier_and_dehumidifier_enabled(session) -> None:

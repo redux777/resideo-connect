@@ -191,16 +191,30 @@ async def test_missing_wresult_tags_the_step_without_a_code(session) -> None:
     assert "wresult" in str(exc.value)
 
 
-async def test_refresh_401_parses_the_auth0_code(session) -> None:
+@pytest.mark.parametrize("status", [400, 401, 403])
+async def test_refresh_rejected_statuses_raise_auth_error(session, status: int) -> None:
     body = json.dumps({"error": "invalid_grant", "error_description": "Unknown or invalid refresh token."})
     with mocked() as m:
-        m.post(OAUTH_TOKEN_URL, status=401, body=body)
+        m.post(OAUTH_TOKEN_URL, status=status, body=body)
         with pytest.raises(ResideoAuthError) as exc:
             await ResideoAuth(session).refresh("stale")
 
     assert exc.value.step == "refresh"
-    assert exc.value.status == 401
+    assert exc.value.status == status
     assert exc.value.code == "invalid_credentials"
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+async def test_refresh_transient_statuses_raise_connection_error(
+    session, status: int
+) -> None:
+    """Rate limits and 5xx outages on token refresh must retry rather than forcing reauth."""
+    with mocked() as m:
+        m.post(OAUTH_TOKEN_URL, status=status, body="temporary server error")
+        with pytest.raises(ResideoConnectionError) as exc:
+            await ResideoAuth(session).refresh("rt")
+    assert not isinstance(exc.value, ResideoAuthError)
+    assert str(status) in str(exc.value)
 
 
 async def test_refresh_returns_tokens(session) -> None:
