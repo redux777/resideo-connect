@@ -139,9 +139,12 @@ def _sensor_push_target(rooms: dict[str, Any], value: dict[str, Any]) -> dict[st
     it shifts by +2 (``0 -> 2``, ``1 -> 3``).
 
     Routing: a payload without ``BatteryStatus`` is the wall-powered thermostat's (only the
-    battery remotes carry one); a remote payload's ``AccessoryId`` indexes directly into the
-    ``IndoorAirSensor`` list sorted by ``AccessoryId``. Out-of-range headers are dropped rather than
-    guessed (the REST resync covers them).
+    battery RedLINK sensors carry one). A battery payload without ``MotionDet``/``OccupancyDet``
+    is an ``OutdoorAirSensor``'s (e.g. the 4358 — indoor remotes always report motion/occupancy);
+    its header ``AccessoryId`` indexes into the ``OutdoorAirSensor`` list the same way (issue #4).
+    Any other battery payload's ``AccessoryId`` indexes into the ``IndoorAirSensor`` list. Both
+    lists are sorted by ``AccessoryId``; out-of-range headers are dropped rather than guessed (the
+    REST resync covers them).
     """
     push_av = value.get("AccessoryValue")
     if not isinstance(push_av, dict):
@@ -158,7 +161,9 @@ def _sensor_push_target(rooms: dict[str, Any], value: dict[str, Any]) -> dict[st
     if "BatteryStatus" not in push_av:
         thermostats = [acc for acc in accessories if _accessory_type(acc) == "Thermostat"]
         return thermostats[0] if len(thermostats) == 1 else None
-    remotes = [acc for acc in accessories if _accessory_type(acc) == "IndoorAirSensor"]
+    is_outdoor = "MotionDet" not in push_av and "OccupancyDet" not in push_av
+    remote_type = "OutdoorAirSensor" if is_outdoor else "IndoorAirSensor"
+    remotes = [acc for acc in accessories if _accessory_type(acc) == remote_type]
     header_id = value.get("AccessoryId")
     if isinstance(header_id, int) and not isinstance(header_id, bool) and 0 <= header_id < len(remotes):
         return remotes[header_id]
