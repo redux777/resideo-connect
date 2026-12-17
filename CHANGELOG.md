@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.7.3] - 2026-12-17
+
+### Fixed
+- **Adaptive Recovery Switch No Longer Snaps Back (`switch.py`, `coordinator.py`)**:
+  - The `adaptive_recovery` switch now holds its optimistic state (`reconcile_delay=None`) instead of reverting after the 10s reconcile window, since `Reported.ActiveAdaptiveRecoveryMode` lags the command by ~60–120s.
+  - A failed `ChangeRequest` confirmation (which arrives at the cloud's ~120s timeout) now also triggers a shadow resync, so held state always converges with the cloud value instead of staying stale.
+
 ## [v0.7.2] - 2026-12-14
 
 ### Fixed
