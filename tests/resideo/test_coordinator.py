@@ -68,15 +68,17 @@ async def test_change_confirm_success_schedules_debounced_resync(
     assert mock_api.async_get_device.call_count == 1
 
 
-async def test_change_confirm_failure_does_not_resync(
+async def test_change_confirm_failure_schedules_resync(
     hass: HomeAssistant, init_integration, mock_api
 ) -> None:
     mock_api.async_get_device.reset_mock()
     mock_api.streams[0].on_event(
-        ResideoChangeConfirm(MAC, "tx", "changeSetpoint", "AppInitiated", False)
+        ResideoChangeConfirm(
+            MAC, "tx", "AdaptiveIntelligentRecoveryChangeRequest", "AppInitiated", False
+        )
     )
     await advance_time(hass, 4)
-    assert mock_api.async_get_device.call_count == 0
+    assert mock_api.async_get_device.call_count == 1
 
 
 async def test_unmerged_live_feed_schedules_resync(

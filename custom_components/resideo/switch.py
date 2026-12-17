@@ -41,7 +41,12 @@ from .coordinator import (
     ResideoDataUpdateCoordinator,
     ResideoDeviceData,
 )
-from .entity import OptimisticWriteMixin, ResideoAccessoryEntity, ResideoEntity
+from .entity import (
+    RECONCILE_DELAY,
+    OptimisticWriteMixin,
+    ResideoAccessoryEntity,
+    ResideoEntity,
+)
 
 # Writes are commands; serialize service calls per platform (reads are pure push).
 PARALLEL_UPDATES = 1
@@ -54,6 +59,7 @@ class ResideoSwitchEntityDescription(SwitchEntityDescription):
     value_fn: Callable[[ResideoDeviceData], bool | None]
     set_fn: Callable[[Resideo, str, bool], Awaitable[Any]]
     exists_fn: Callable[[ResideoDeviceData], bool] = lambda _data: True
+    reconcile_delay: float | None = RECONCILE_DELAY
 
 
 DEVICE_SWITCHES: tuple[ResideoSwitchEntityDescription, ...] = (
@@ -74,6 +80,10 @@ DEVICE_SWITCHES: tuple[ResideoSwitchEntityDescription, ...] = (
         set_fn=lambda api, mac, on: api.async_set_adaptive_recovery(
             mac, ADAPTIVE_RECOVERY_INTELLIGENT if on else ADAPTIVE_RECOVERY_NONE
         ),
+        # Reported.ActiveAdaptiveRecoveryMode lags the command by ~60-120s (well past the 10s
+        # reconcile window), so hold the optimistic value until the ChangeRequest resync or
+        # next shadow read confirms it instead of snapping back at 10s.
+        reconcile_delay=None,
     ),
     ResideoSwitchEntityDescription(
         key="schedule",
@@ -203,6 +213,7 @@ class ResideoSwitch(OptimisticWriteMixin, ResideoEntity, SwitchEntity):
         super().__init__(coordinator, mac)
         self.entity_description = description
         self._attr_unique_id = f"{mac}_{description.key}"
+        self._reconcile_delay = description.reconcile_delay
 
     def _confirmed_values(self) -> dict[str, Any] | None:
         data = self._device_data

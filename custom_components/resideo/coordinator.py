@@ -567,18 +567,20 @@ class ResideoDataUpdateCoordinator(DataUpdateCoordinator[dict[str, ResideoDevice
         if isinstance(event, ResideoChangeConfirm):
             self.capture.record_change(event)
             if not event.success:
-                # The cloud accepted (202) but the device/service rejected the change — the
-                # optimistic UI value will be rolled back by the reconcile refresh.
+                # A ChangeRequest failure arrives at the cloud's ~120s confirmation timeout — well
+                # after the 10s reconcile window, and on settings like AdaptiveIntelligentRecovery
+                # often right as the thermostat's updated shadow value lands. Always resync so held
+                # state converges with the cloud shadow.
                 _LOGGER.warning(
                     "Resideo rejected change %s (txn=%s) for %s",
                     event.change_name,
                     event.transaction_id,
                     event.device_id,
                 )
-                return
-            _LOGGER.debug(
-                "ChangeRequest %s ok txn=%s", event.change_name, event.transaction_id
-            )
+            else:
+                _LOGGER.debug(
+                    "ChangeRequest %s ok txn=%s", event.change_name, event.transaction_id
+                )
             # Settings changes (Feels Like, Adaptive Recovery, schedule, reminders, ...) ride
             # ChangeRequest and carry NO values -> re-read the shadow to reflect them (spec §9a/§9.1).
             self.schedule_resync()

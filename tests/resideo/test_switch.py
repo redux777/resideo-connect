@@ -8,9 +8,9 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 
-from custom_components.resideo.aioresideo import ResideoPriority
+from custom_components.resideo.aioresideo import ResideoChangeConfirm, ResideoPriority
 
-from .conftest import MAC, eid, setup_integration
+from .conftest import MAC, advance_time, eid, setup_integration
 
 # The Guest Room remote air sensor in rooms.json.
 ACCESSORY_SWITCH_UID = f"{MAC}_room1_acc1_exclude_motion"
@@ -309,3 +309,32 @@ async def test_write_priority_raises_when_priority_status_missing(
             "switch", "turn_on", {"entity_id": room1_sw}, blocking=True
         )
     mock_api.async_set_priority.assert_not_awaited()
+
+
+async def test_adaptive_recovery_holds_across_reconcile_until_change_confirm_resync(
+    hass: HomeAssistant, init_integration, mock_api, device_shadow
+) -> None:
+    """Adaptive recovery lags ~60-120s: must not snap back at 10s, and converges on ChangeRequest resync."""
+    switch_id = eid(hass, "switch", f"{MAC}_adaptive_recovery")
+    assert hass.states.get(switch_id).state == "on"
+
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": switch_id}, blocking=True
+    )
+    mock_api.async_set_adaptive_recovery.assert_awaited_once_with(MAC, "None")
+    assert hass.states.get(switch_id).state == "off"
+
+    # Past the 10s reconcile delay, the shadow still reports AdaptiveIntelligentRecovery — must stay off.
+    await advance_time(hass, 11)
+    assert hass.states.get(switch_id).state == "off"
+
+    # Once the shadow settles to None and the 120s ChangeRequest arrives (even with success=False),
+    # the coordinator resyncs and confirms the off state.
+    device_shadow["Reported"]["ActiveAdaptiveRecoveryMode"] = "None"
+    mock_api.streams[0].on_event(
+        ResideoChangeConfirm(
+            MAC, "tx", "AdaptiveIntelligentRecoveryChangeRequest", "AppInitiated", False
+        )
+    )
+    await advance_time(hass, 4)
+    assert hass.states.get(switch_id).state == "off"
