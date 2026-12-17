@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.7.4b1] - 2026-12-17 (pre-release)
+
+### Fixed
+- **Outdoor Air Sensor Pushes No Longer Overwrite the First Room Sensor (`aioresideo/merge.py`)** ([#4](https://github.com/redux777/resideo-connect/issues/4)):
+  - Battery-powered RedLINK `OutdoorAirSensor` (4358) `Sensor` pushes carry `BatteryStatus` but no `MotionDet`/`OccupancyDet`, and were mis-routed to the first `IndoorAirSensor`, making its humidity flap between the indoor and outdoor value. `_sensor_push_target` now routes them by index into the `OutdoorAirSensor` list (dropped if none is paired).
+
 ## [v0.7.3] - 2026-12-17
 
 ### Fixed
