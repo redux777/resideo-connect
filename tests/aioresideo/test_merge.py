@@ -232,6 +232,52 @@ def test_sensor_pushes_with_eim_index_into_remotes(
     assert ResideoRooms(r2).thermostat_accessory.indoor_temperature == 76.0
 
 
+def test_outdoor_air_sensor_push_not_routed_to_indoor_remote(device_shadow, rooms) -> None:
+    """Issue #4: a battery-powered RedLINK OutdoorAirSensor (4358) push carries BatteryStatus but
+    no MotionDet/OccupancyDet, and arrives under header AccessoryId 0 (its index in the outdoor
+    list). It must land on the outdoor accessory, never on the first IndoorAirSensor."""
+    layout = _with_second_remote(rooms)
+    layout["Rooms"][0]["Accessories"] += [
+        {
+            "AccessoryId": 1,
+            "AccessoryAttribute": {"Type": "EquipmentInterfaceModule", "Model": "4353"},
+            "AccessoryValue": {"Status": "Ok"},
+        },
+        {
+            "AccessoryId": 2,
+            "AccessoryAttribute": {"Type": "OutdoorAirSensor", "Model": "4358"},
+            "AccessoryValue": {"IndoorHumidity": 60, "Status": "Ok", "BatteryStatus": "Ok"},
+        },
+    ]
+    for idx, room in enumerate(layout["Rooms"][1:], start=3):
+        room["Accessories"][0]["AccessoryId"] = idx
+    outdoor_push = ResideoLiveFeed(
+        "AABBCCDDEEFF",
+        "Sensor",
+        {
+            "RoomId": 0,
+            "AccessoryId": 0,
+            "AccessoryAttribute": {"Id": 0, "Type": "TS"},
+            "AccessoryValue": {"Id": 0, "IndoorHumidity": 66, "Status": "Ok",
+                               "BatteryStatus": "Ok", "RssiAverage": -51, "PollutantLevels": []},
+        },
+        None,
+    )
+    _s, out = apply_live_feed(device_shadow, layout, outdoor_push)
+    outdoor = out["Rooms"][0]["Accessories"][-1]
+    assert outdoor["AccessoryId"] == 2
+    assert outdoor["AccessoryValue"]["IndoorHumidity"] == 66
+    assert outdoor["AccessoryValue"]["RssiAverage"] == -51
+    (_, first), (_, second) = ResideoRooms(out).air_sensor_accessories()
+    assert first.accessory_id == 3 and first.indoor_humidity != 66  # untouched
+    assert second.indoor_humidity == 74
+    assert ResideoRooms(out).thermostat_accessory.indoor_temperature == 76.0
+    # No outdoor sensor paired -> dropped, not dumped into the first indoor remote.
+    no_outdoor = _with_second_remote(rooms)
+    _s, out2 = apply_live_feed(device_shadow, no_outdoor, outdoor_push)
+    assert out2 == no_outdoor
+
+
 def test_co2_first_time_via_push(device_shadow, rooms, fixture_loader) -> None:
     """CO2 with no prior REST block (push carries only {Measurement}) still surfaces."""
     stripped = copy.deepcopy(rooms)
